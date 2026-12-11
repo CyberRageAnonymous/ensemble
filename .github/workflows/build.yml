@@ -1,0 +1,42 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Install dependencies
+        run: bun install
+      - name: Build ensemble binaries
+        working-directory: packages/cli
+        env:
+          OPENCODE_CHANNEL: ${{ startsWith(github.ref, 'refs/tags/') && 'latest' || 'local' }}
+        run: bun run script/build.ts --single --baseline
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ensemble-linux-x64
+          path: |
+            packages/cli/dist/cli-linux-x64/bin/ensemble
+            packages/cli/dist/cli-linux-x64-baseline/bin/ensemble
+      - name: Release binaries
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            "packages/cli/dist/cli-linux-x64/bin/ensemble#ensemble-linux-x64" \
+            "packages/cli/dist/cli-linux-x64-baseline/bin/ensemble#ensemble-linux-x64-baseline" \
+            --title "ensemble ${{ github.ref_name }}" --generate-notes
