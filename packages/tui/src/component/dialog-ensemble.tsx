@@ -14,6 +14,7 @@ import { DialogSelect } from "../ui/dialog-select"
 import { useData } from "../context/data"
 import { useLocation } from "../context/location"
 import { modelPreferenceKey } from "../model-preference"
+import { isFreeModel } from "./model-options"
 
 type ModelRef = { providerID: string; modelID: string }
 
@@ -41,7 +42,8 @@ export function DialogEnsemble() {
   const options = createMemo(() => {
     const current = team()
     const list = models()
-      .filter((model) => model.status !== "deprecated")
+      // The upstream free tier rejects ensemble's 1.x version, so its models can never run here.
+      .filter((model) => model.status !== "deprecated" && !(model.providerID === "opencode" && isFreeModel(model)))
       .map((model) => {
         const provider = providers().get(model.providerID)
         const value: ModelRef = { providerID: model.providerID, modelID: model.id }

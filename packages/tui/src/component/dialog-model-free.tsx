@@ -25,7 +25,8 @@ export function DialogFreeModels(props: {
 
   const options = createMemo(() => {
     const all = (data.location.model.list(location.ref) ?? [])
-      .filter((model) => model.status !== "deprecated" && isFreeModel(model))
+      // The upstream free tier rejects ensemble's 1.x version, so its models can never run here.
+      .filter((model) => model.status !== "deprecated" && model.providerID !== "opencode" && isFreeModel(model))
       .map((model) => {
         const value = { providerID: model.providerID, modelID: model.id }
         return {

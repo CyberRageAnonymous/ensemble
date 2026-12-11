@@ -110,6 +110,8 @@ function DialogConnectedModels(props: {
     sortModelOptions(
       models()
         .filter((model) => model.status !== "deprecated")
+        // The upstream free tier rejects ensemble's 1.x version, so its models can never run here.
+        .filter((model) => !(model.providerID === "opencode" && isFreeModel(model)))
         .filter(
           (model) =>
             !props.integrationID ||
