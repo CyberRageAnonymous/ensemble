@@ -1,8 +1,7 @@
 #!/usr/bin/env bun
 // Probes which custom-provider config shapes actually reach a local OpenAI-compatible
-// endpoint, then (with the first working shape) exercises ensemble delegation:
-// a leader fanning out to worker models via the subagent tool, capped at ten at once.
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
+// endpoint, then (with the first working shape) exercises ensemble delegation.
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, readFileSync, existsSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -71,84 +70,100 @@ type Shape = {
   name: string
   leaderRef: string
   workerRef: string
-  config: (port: number) => object
+  config: () => object
   env?: Record<string, string>
+  debug?: boolean
 }
+
+const fakeModels = { "leader-1": { name: "Leader 1" }, "worker-1": { name: "Worker 1" } }
 
 const shapes: Shape[] = [
   {
-    name: "fake-provider-per-model-package",
-    leaderRef: "fake/leader-1",
-    workerRef: "fake/worker-1",
+    name: "openai-override-debug",
+    leaderRef: "openai/leader-1",
+    workerRef: "openai/worker-1",
     config: () => ({
-      model: "fake/leader-1",
-      provider: {
-        fake: {
-          package: "aisdk:@ai-sdk/openai-compatible",
-          name: "Fake",
-          settings: { baseURL, apiKey: KEY },
-          models: {
-            "leader-1": { name: "Leader 1", package: "aisdk:@ai-sdk/openai-compatible" },
-            "worker-1": { name: "Worker 1", package: "aisdk:@ai-sdk/openai-compatible" },
-          },
-        },
-      },
+      model: "openai/leader-1",
+      provider: { openai: { settings: { baseURL, apiKey: KEY }, models: fakeModels } },
       permissions,
     }),
+    env: { OPENAI_API_KEY: KEY },
+    debug: true,
   },
   {
-    name: "fake-provider-only",
-    leaderRef: "fake/leader-1",
-    workerRef: "fake/worker-1",
+    name: "groq-override",
+    leaderRef: "groq/leader-1",
+    workerRef: "groq/worker-1",
     config: () => ({
-      model: "fake/leader-1",
-      provider: {
-        fake: {
-          package: "aisdk:@ai-sdk/openai-compatible",
-          name: "Fake",
-          settings: { baseURL, apiKey: KEY },
-          models: { "leader-1": { name: "Leader 1" }, "worker-1": { name: "Worker 1" } },
-        },
-      },
+      model: "groq/leader-1",
+      provider: { groq: { settings: { baseURL, apiKey: KEY }, models: fakeModels } },
       permissions,
     }),
+    env: { GROQ_API_KEY: KEY },
   },
   {
-    name: "fake-provider-no-prefix",
-    leaderRef: "fake/leader-1",
-    workerRef: "fake/worker-1",
+    name: "deepseek-override",
+    leaderRef: "deepseek/leader-1",
+    workerRef: "deepseek/worker-1",
     config: () => ({
-      model: "fake/leader-1",
-      provider: {
-        fake: {
-          package: "@ai-sdk/openai-compatible",
-          name: "Fake",
-          settings: { baseURL, apiKey: KEY },
-          models: { "leader-1": { name: "Leader 1" }, "worker-1": { name: "Worker 1" } },
-        },
-      },
+      model: "deepseek/leader-1",
+      provider: { deepseek: { settings: { baseURL, apiKey: KEY }, models: fakeModels } },
       permissions,
     }),
+    env: { DEEPSEEK_API_KEY: KEY },
   },
   {
-    name: "openai-override",
+    name: "openai-per-model-baseurl",
     leaderRef: "openai/leader-1",
     workerRef: "openai/worker-1",
     config: () => ({
       model: "openai/leader-1",
       provider: {
         openai: {
-          settings: { baseURL, apiKey: KEY },
-          models: { "leader-1": { name: "Leader 1" }, "worker-1": { name: "Worker 1" } },
+          settings: { apiKey: KEY },
+          models: {
+            "leader-1": { name: "Leader 1", settings: { baseURL } },
+            "worker-1": { name: "Worker 1", settings: { baseURL } },
+          },
         },
       },
       permissions,
     }),
     env: { OPENAI_API_KEY: KEY },
   },
+  {
+    name: "fake-provider-npm-key",
+    leaderRef: "fake/leader-1",
+    workerRef: "fake/worker-1",
+    config: () => ({
+      model: "fake/leader-1",
+      provider: {
+        fake: {
+          npm: "@ai-sdk/openai-compatible",
+          name: "Fake",
+          settings: { baseURL, apiKey: KEY },
+          models: fakeModels,
+        },
+      },
+      permissions,
+    }),
+  },
 ]
 
 const root = join(import.meta.dir, "..")
+
+function logTail(home: string): string {
+  const dir = join(home, "data", "ensemble", "log")
+  if (!existsSync(dir)) return "(no log dir)"
+  const lines: string[] = []
+  for (const file of readdirSync(dir)) {
+    const text = readFileSync(join(dir, file), "utf8")
+    for (const line of text.split("\n")) {
+      if (/baseURL|127\.0\.0\.1|api\.openai|api\.groq|api\.deepseek/i.test(line)) lines.push(line.slice(0, 240))
+    }
+  }
+  return lines.slice(-8).join("\n  ")
+}
 
 async function runCli(input: {
   config: object
@@ -157,7 +172,8 @@ async function runCli(input: {
   modelRef: string
   env?: Record<string, string>
   timeoutMs: number
-}): Promise<{ out: string; code: number | null }> {
+  debug?: boolean
+}): Promise<{ out: string; code: number | null; logs: string }> {
   const home = mkdtempSync(join(tmpdir(), "ensemble-probe-"))
   const configDir = join(home, "config", "ensemble")
   const stateDir = join(home, "state", "ensemble")
@@ -167,24 +183,23 @@ async function runCli(input: {
     mkdirSync(stateDir, { recursive: true })
     writeFileSync(join(stateDir, "ensemble.json"), JSON.stringify(input.state))
   }
-  const proc = Bun.spawn(
-    [process.execPath, "run", "--cwd", "packages/cli", "src/index.ts", "run", input.prompt, "--model", input.modelRef, "--standalone"],
-    {
-      cwd: root,
-      env: {
-        ...process.env,
-        HOME: home,
-        XDG_CONFIG_HOME: join(home, "config"),
-        XDG_DATA_HOME: join(home, "data"),
-        XDG_STATE_HOME: join(home, "state"),
-        XDG_CACHE_HOME: join(home, "cache"),
-        OPENCODE_CHANNEL: "local",
-        ...(input.env ?? {}),
-      },
-      stdout: "pipe",
-      stderr: "pipe",
+  const args = [process.execPath, "run", "--cwd", "packages/cli", "src/index.ts", "run", input.prompt, "--model", input.modelRef, "--standalone"]
+  if (input.debug) args.push("--print-logs", "--log-level", "debug")
+  const proc = Bun.spawn(args, {
+    cwd: root,
+    env: {
+      ...process.env,
+      HOME: home,
+      XDG_CONFIG_HOME: join(home, "config"),
+      XDG_DATA_HOME: join(home, "data"),
+      XDG_STATE_HOME: join(home, "state"),
+      XDG_CACHE_HOME: join(home, "cache"),
+      OPENCODE_CHANNEL: "local",
+      ...(input.env ?? {}),
     },
-  )
+    stdout: "pipe",
+    stderr: "pipe",
+  })
   const timer = setTimeout(() => proc.kill(), input.timeoutMs)
   const [stdout, stderr] = await Promise.all([
     new Response(proc.stdout).text(),
@@ -192,8 +207,9 @@ async function runCli(input: {
   ])
   clearTimeout(timer)
   const code = await proc.exited
+  const logs = input.debug ? logTail(home) : ""
   rmSync(home, { recursive: true, force: true })
-  return { out: `${stdout}\n${stderr}`.slice(-3000), code }
+  return { out: `${stdout}\n${stderr}`.slice(-3000), code, logs }
 }
 
 function tailLines(out: string, n = 6) {
@@ -209,15 +225,17 @@ let winner: Shape | undefined
 for (const shape of shapes) {
   mode = "probe"
   const before = hits.length
-  const { out } = await runCli({
-    config: shape.config(server.port!),
+  const { out, logs } = await runCli({
+    config: shape.config(),
     prompt: "say hi",
     modelRef: shape.leaderRef,
     env: shape.env,
     timeoutMs: 120_000,
+    debug: shape.debug,
   })
   const reached = hits.slice(before).some((h) => h.model.endsWith("leader-1"))
   console.log(`SHAPE ${shape.name}: serverHit=${reached} :: ${tailLines(out)}`)
+  if (logs) console.log(`  logs: ${logs}`)
   if (reached) {
     winner = shape
     break
@@ -235,7 +253,7 @@ mode = "delegate"
 workerRef = winner.workerRef
 const before = hits.length
 const leader = await runCli({
-  config: winner.config(server.port!),
+  config: winner.config(),
   state: { models: [winner.leaderRef, winner.workerRef, winner.workerRef], leader: winner.leaderRef },
   prompt: "delegate eleven small jobs to the workers",
   modelRef: winner.leaderRef,
