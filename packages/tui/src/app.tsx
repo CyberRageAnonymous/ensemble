@@ -66,6 +66,7 @@ import { LocationProvider, useLocation } from "./context/location"
 import { LocalProvider, useLocal } from "./context/local"
 import { PermissionProvider } from "./context/permission"
 import { DialogModel, openAfterSignIn } from "./component/dialog-model"
+import { DialogEnsemble } from "./component/dialog-ensemble"
 import { useConnected } from "./component/use-connected"
 import { DialogMcp } from "./component/dialog-mcp"
 import { DialogUsage } from "./component/usage"
@@ -669,14 +670,14 @@ function App() {
     if (!terminalTitleEnabled()) return
 
     if (route.data.type === "home") {
-      setTerminalTitle(renderer, "OpenCode")
+      setTerminalTitle(renderer, "ensemble")
       return
     }
 
     if (route.data.type === "session") {
       const title = session?.title
       if (!title || isFallbackTitle(title)) {
-        setTerminalTitle(renderer, "OpenCode")
+        setTerminalTitle(renderer, "ensemble")
         return
       }
 
@@ -937,6 +938,15 @@ function App() {
         slash: { name: "models" },
         run: () => {
           dialog.replace(() => <DialogModel />)
+        },
+      },
+      {
+        name: "ensemble.models",
+        title: "Ensemble models (up to 5)",
+        category: "Agent",
+        slash: { name: "ensemble" },
+        run: () => {
+          dialog.replace(() => <DialogEnsemble />)
         },
       },
       {

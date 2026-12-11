@@ -165,6 +165,8 @@ export const Definitions = {
   "stash.delete": keybind("ctrl+d", "Delete stash entry"),
   "model.dialog.provider": keybind("ctrl+a", "Open provider list from model dialog"),
   "model.dialog.favorite": keybind("ctrl+f", "Toggle model favorite status"),
+  "ensemble.dialog.leader": keybind("ctrl+g", "Mark ensemble leader in the ensemble dialog"),
+  "ensemble.dialog.remove": keybind("ctrl+d", "Remove one ensemble slot in the ensemble dialog"),
   "model.dialog.usage": keybind("ctrl+u", "Open usage limits from model dialog"),
   "model.list": keybind("<leader>m", "List available models"),
   "model.cycle_recent": keybind("f2", "Next recently used model"),
