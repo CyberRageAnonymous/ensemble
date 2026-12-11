@@ -4,7 +4,7 @@ import { ToolFailure } from "@opencode/ai/effect"
 import type { Context } from "@opencode/plugin/effect/plugin"
 import type { SessionHooks } from "@opencode/plugin/effect/session"
 import { MAX_ENSEMBLE_SUBAGENTS, readEnsembleState } from "@opencode/util/ensemble-state"
-import { Effect, Predicate, Schema } from "effect"
+import { Effect, Predicate, Schema, Semaphore } from "effect"
 import { Agent } from "../../agent.js"
 import { Config } from "../../config.js"
 import { Job } from "../../job.js"
@@ -67,7 +67,7 @@ export const Plugin = {
     const permission = yield* Permission.Service
     const models = yield* Model.Service
     const subagents = yield* SubagentJob.Service
-    const spawnLock = yield* Effect.makeSemaphore(1)
+    const spawnLock = yield* Semaphore.make(1)
 
     const resolveModel = (input: string) => resolveModelRef(models, input)
 
