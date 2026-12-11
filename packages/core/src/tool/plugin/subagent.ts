@@ -67,6 +67,7 @@ export const Plugin = {
     const permission = yield* Permission.Service
     const models = yield* Model.Service
     const subagents = yield* SubagentJob.Service
+    const spawnLock = yield* Effect.makeSemaphore(1)
 
     const resolveModel = (input: string) => resolveModelRef(models, input)
 
@@ -124,23 +125,6 @@ export const Plugin = {
                 return yield* new ToolFailure({
                   message: `Session ${existing.id} is not a child of the current session`,
                 })
-              if (existing === undefined) {
-                const ensemble = readEnsembleState()
-                if (ensemble.models.length > 0) {
-                  const children = yield* sessions.list({ parentID: context.sessionID }).pipe(
-                    Effect.mapError(
-                      (error) =>
-                        new ToolFailure({ message: `Could not list subagents of ${context.sessionID}`, error }),
-                    ),
-                  )
-                  const active = yield* sessions.active
-                  const running = children.data.filter((child) => active.has(child.id)).length
-                  if (running >= MAX_ENSEMBLE_SUBAGENTS)
-                    return yield* new ToolFailure({
-                      message: `This session already has ${MAX_ENSEMBLE_SUBAGENTS} subagents running. Wait for one to finish instead of starting another.`,
-                    })
-                }
-              }
               const override = input.model === undefined ? undefined : yield* resolveModel(input.model)
               // Continuing with a different agent switches the child, mirroring create semantics
               // where an explicit model wins over the agent's configured model, which wins over the inherited one.
@@ -158,51 +142,74 @@ export const Plugin = {
               }
 
               const model = override ?? agent.model ?? parent.model
-              const child =
-                existing ??
-                (yield* sessions
-                  .create({
-                    parentID: context.sessionID,
-                    title: input.description,
-                    agent: agent.id,
-                    model,
+              // Parallel calls from one turn must not all pass the running-count check before any
+              // create lands, so the check and the spawn it guards run under one lock.
+              const spawn = Effect.gen(function* () {
+                if (existing === undefined) {
+                  const ensemble = readEnsembleState()
+                  if (ensemble.models.length > 0) {
+                    const children = yield* sessions.list({ parentID: context.sessionID }).pipe(
+                      Effect.mapError(
+                        (error) =>
+                          new ToolFailure({ message: `Could not list subagents of ${context.sessionID}`, error }),
+                      ),
+                    )
+                    const active = yield* sessions.active
+                    const runningCount = children.data.filter((child) => active.has(child.id)).length
+                    if (runningCount >= MAX_ENSEMBLE_SUBAGENTS)
+                      return yield* new ToolFailure({
+                        message: `This session already has ${MAX_ENSEMBLE_SUBAGENTS} subagents running. Wait for one to finish instead of starting another.`,
+                      })
+                  }
+                }
+                const child =
+                  existing ??
+                  (yield* sessions
+                    .create({
+                      parentID: context.sessionID,
+                      title: input.description,
+                      agent: agent.id,
+                      model,
+                    })
+                    .pipe(
+                      Effect.mapError(
+                        (error) => new ToolFailure({ message: `Parent session not found: ${context.sessionID}`, error }),
+                      ),
+                    ))
+
+                // A child that is not draining yet must be admitted without waking: the job's resume
+                // owns the start, so the period cannot run before its boundary is registered.
+                const running =
+                  existing !== undefined &&
+                  ((yield* sessions.active).has(existing.id) || (yield* jobs.get(existing.id))?.status === "running")
+                yield* context.progress({ sessionID: child.id, status: "running" })
+
+                yield* sessions
+                  .prompt({
+                    sessionID: child.id,
+                    text:
+                      existing === undefined
+                        ? ["You are a subagent spawned by another session.", input.prompt].join("\n")
+                        : input.prompt,
+                    ...(running ? {} : { resume: false }),
                   })
                   .pipe(
                     Effect.mapError(
-                      (error) => new ToolFailure({ message: `Parent session not found: ${context.sessionID}`, error }),
+                      (error) => new ToolFailure({ message: `Failed to prompt subagent: ${child.id}`, error }),
                     ),
-                  ))
+                  )
 
-              // A child that is not draining yet must be admitted without waking: the job's resume
-              // owns the start, so the period cannot run before its boundary is registered.
-              const running =
-                existing !== undefined &&
-                ((yield* sessions.active).has(existing.id) || (yield* jobs.get(existing.id))?.status === "running")
-              yield* context.progress({ sessionID: child.id, status: "running" })
-
-              yield* sessions
-                .prompt({
-                  sessionID: child.id,
-                  text:
-                    existing === undefined
-                      ? ["You are a subagent spawned by another session.", input.prompt].join("\n")
-                      : input.prompt,
-                  ...(running ? {} : { resume: false }),
-                })
-                .pipe(
-                  Effect.mapError(
-                    (error) => new ToolFailure({ message: `Failed to prompt subagent: ${child.id}`, error }),
-                  ),
-                )
-
-              const recovery = {
-                kind: "subagent" as const,
-                parentSessionID: context.sessionID,
-                childSessionID: child.id,
-                agent: agent.name,
-                description: input.description,
-              }
-              yield* subagents.start(recovery)
+                const recovery = {
+                  kind: "subagent" as const,
+                  parentSessionID: context.sessionID,
+                  childSessionID: child.id,
+                  agent: agent.name,
+                  description: input.description,
+                }
+                yield* subagents.start(recovery)
+                return child
+              })
+              const child = yield* spawnLock.withPermits(1)(spawn)
               return backgroundResult(child.id)
             }).pipe(
               Effect.map((output) => ({
