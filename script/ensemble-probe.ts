@@ -33,27 +33,48 @@ const server = Bun.serve({
         choices: [{ message: { role: "assistant", content, ...extra }, finish_reason: finish }],
         usage: { prompt_tokens: 5, completion_tokens: 5, total_tokens: 10 },
       })
+    const streamDone = (content: string, finish: string, extra: { tool_calls?: { id: string; name: string; arguments: string }[] } = {}) => {
+      const chunks: object[] = []
+      if (extra.tool_calls) {
+        extra.tool_calls.forEach((call, index) => {
+          chunks.push({ choices: [{ delta: { role: "assistant", tool_calls: [{ index, id: call.id, type: "function", function: { name: call.name, arguments: "" } }] }, finish_reason: null }] })
+        })
+        extra.tool_calls.forEach((call, index) => {
+          chunks.push({ choices: [{ delta: { tool_calls: [{ index, function: { arguments: call.arguments } }] }, finish_reason: null }] })
+        })
+      } else {
+        chunks.push({ choices: [{ delta: { role: "assistant", content }, finish_reason: null }] })
+      }
+      chunks.push({ choices: [{ delta: {}, finish_reason: finish }] })
+      chunks.push({ choices: [], usage: { prompt_tokens: 5, completion_tokens: 5, total_tokens: 10 } })
+      const textBody = chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n"
+      return new Response(textBody, { headers: { "content-type": "text/event-stream" } })
+    }
+    const wantsStream = (body as { stream?: boolean }).stream === true
     if (model.endsWith("worker-1")) {
       if (mode === "delegate") await Bun.sleep(6000)
-      return done("worker done", "stop")
+      return wantsStream ? streamDone("worker done", "stop") : done("worker done", "stop")
     }
     if (mode === "delegate" && turns === 0) {
       const calls = Array.from({ length: 11 }, (_, i) => ({
         id: `c${i + 1}`,
-        type: "function",
-        function: {
-          name: "subagent",
-          arguments: JSON.stringify({
-            agent: "general",
-            description: `job ${i + 1}`,
-            prompt: "do a small job",
-            model: workerRef,
-          }),
-        },
+        name: "subagent",
+        arguments: JSON.stringify({
+          agent: "general",
+          description: `job ${i + 1}`,
+          prompt: "do a small job",
+          model: workerRef,
+        }),
       }))
-      return done("delegating", "tool_calls", { tool_calls: calls })
+      return wantsStream
+        ? streamDone("delegating", "tool_calls", { tool_calls: calls })
+        : done("delegating", "tool_calls", {
+            tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })),
+          })
     }
-    return done(mode === "delegate" ? "leader done" : "hi from fake", "stop")
+    return wantsStream
+      ? streamDone(mode === "delegate" ? "leader done" : "hi from fake", "stop")
+      : done(mode === "delegate" ? "leader done" : "hi from fake", "stop")
   },
 })
 const baseURL = `http://127.0.0.1:${server.port}/v1`
