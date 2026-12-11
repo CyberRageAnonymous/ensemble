@@ -9,6 +9,7 @@ import {
   readEnsembleState,
   removeEnsembleModel,
   writeEnsembleState,
+  type EnsembleState,
 } from "./ensemble-state.js"
 
 function scratch() {
@@ -35,7 +36,7 @@ test("round-trips through the state file and tolerates a missing or broken one",
 })
 
 test("adds slots with duplicates and caps at five models", () => {
-  let state = { models: [] as string[] }
+  let state: EnsembleState = { models: [] }
   state = addEnsembleModel(state, "openai/gpt-5")
   state = addEnsembleModel(state, "openai/gpt-5")
   expect(state.models).toEqual(["openai/gpt-5", "openai/gpt-5"])
@@ -48,7 +49,7 @@ test("adds slots with duplicates and caps at five models", () => {
 })
 
 test("leader survives duplicate removal but clears with its last slot", () => {
-  let state = { models: [] as string[], leader: undefined as string | undefined }
+  let state: EnsembleState = { models: [] }
   state = markEnsembleLeader(state, "openai/gpt-5")
   state = addEnsembleModel(state, "openai/gpt-5")
   state = addEnsembleModel(state, "anthropic/claude-sonnet-4")
