@@ -3,6 +3,7 @@ export * as SubagentTool from "./subagent.js"
 import { ToolFailure } from "@opencode/ai/effect"
 import type { Context } from "@opencode/plugin/effect/plugin"
 import type { SessionHooks } from "@opencode/plugin/effect/session"
+import { MAX_ENSEMBLE_SUBAGENTS, readEnsembleState } from "@opencode/util/ensemble-state"
 import { Effect, Predicate, Schema } from "effect"
 import { Agent } from "../../agent.js"
 import { Config } from "../../config.js"
@@ -36,7 +37,7 @@ export const Input = Schema.Struct({
   prompt: Schema.String.annotate({ description: "The task for the subagent to perform" }),
   model: Schema.optionalKey(Schema.String).annotate({
     description:
-      'NEVER set this unless the user explicitly asks for a particular model or variant. It must be a chat model; image and decision models can\'t run subagents. The value is written as "providerID/modelID", or "providerID/modelID#variant" to include a variant. Do not guess the ID: look the model up with the models tool, filtering to your own provider first.',
+      'NEVER set this unless the user explicitly asks for a particular model or variant. It must be a chat model; image and decision models can\'t run subagents. The value is written as "providerID/modelID", or "providerID/modelID#variant" to include a variant. Do not guess the ID: look the model up with the models tool, filtering to your own provider first. Exception: in ensemble mode (the user selected up to five models with /ensemble), set it freely to one of the selected ensemble models to run that piece on that model.',
   }),
   sessionID: Schema.optionalKey(SessionSchema.ID).annotate({
     description: "Send a follow-up to an existing subagent, running or finished. Omit to start a new one.",
@@ -123,6 +124,23 @@ export const Plugin = {
                 return yield* new ToolFailure({
                   message: `Session ${existing.id} is not a child of the current session`,
                 })
+              if (existing === undefined) {
+                const ensemble = readEnsembleState()
+                if (ensemble.models.length > 0) {
+                  const children = yield* sessions.list({ parentID: context.sessionID }).pipe(
+                    Effect.mapError(
+                      (error) =>
+                        new ToolFailure({ message: `Could not list subagents of ${context.sessionID}`, error }),
+                    ),
+                  )
+                  const active = yield* sessions.active
+                  const running = children.data.filter((child) => active.has(child.id)).length
+                  if (running >= MAX_ENSEMBLE_SUBAGENTS)
+                    return yield* new ToolFailure({
+                      message: `This session already has ${MAX_ENSEMBLE_SUBAGENTS} subagents running. Wait for one to finish instead of starting another.`,
+                    })
+                }
+              }
               const override = input.model === undefined ? undefined : yield* resolveModel(input.model)
               // Continuing with a different agent switches the child, mirroring create semantics
               // where an explicit model wins over the agent's configured model, which wins over the inherited one.
@@ -232,6 +250,17 @@ export const Plugin = {
               `- ${agent.id}: ${agent.description ?? "This subagent should only be called when explicitly requested."}`,
           ),
         ].join("\n")
+        const ensemble = readEnsembleState()
+        if (ensemble.models.length > 0) {
+          const leader = ensemble.leader ?? ensemble.models[0]
+          tool.description = [
+            tool.description,
+            "",
+            `Ensemble mode is on. The user selected these models to work together (up to five, repeats allowed):`,
+            ...ensemble.models.map((ref) => `- ${ref}${ref === leader ? " (leader)" : ""}`),
+            `You are the leader (${leader}): split the work into scoped pieces and delegate each piece with subagent, passing model="<providerID/modelID>" to run it on a selected worker model. In ensemble mode you may set the model parameter freely, choosing only from the list above. At most ${MAX_ENSEMBLE_SUBAGENTS} subagents may run at once, and subagents cannot spawn subagents of their own. Review every result, fix gaps yourself, and own the final answer.`,
+          ].join("\n")
+        }
       })
     yield* ctx.session.hook("context", hook)
     yield* ctx.session.hook("compaction", hook)
