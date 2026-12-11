@@ -47,7 +47,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          cp packages/cli/dist/cli-linux-x64/bin/ensemble ensemble-linux-x64
+          cp packages/cli/dist/cli-linux-x64-baseline/bin/ensemble ensemble-linux-x64-baseline
           gh release create "${{ github.ref_name }}" \
-            "packages/cli/dist/cli-linux-x64/bin/ensemble#ensemble-linux-x64" \
-            "packages/cli/dist/cli-linux-x64-baseline/bin/ensemble#ensemble-linux-x64-baseline" \
+            ensemble-linux-x64 \
+            ensemble-linux-x64-baseline \
             --title "ensemble ${{ github.ref_name }}" --generate-notes
