@@ -494,7 +494,18 @@ export const OpencodePlugin = define<
           snapshot.connection ||
           (item.provider.settings?.apiKey && item.provider.settings.apiKey !== "public"),
       )
-      if (hasKey) return
+      if (hasKey) {
+        // Console answers unrecognized clients (ensemble's 1.x version) with every paid model disabled.
+        // The key's entitlement is still enforced by the gateway at inference time, so show the models
+        // the user paid for instead of an empty picker. Explicit config disables still apply afterwards.
+        for (const model of models.list(item.provider.id)) {
+          if (!model.cost.some((cost) => cost.input > 0)) continue
+          models.update(item.provider.id, model.id, (draft) => {
+            draft.enabled = true
+          })
+        }
+        return
+      }
       for (const model of models.list(item.provider.id)) {
         if (!model.cost.some((cost) => cost.input > 0)) continue
         models.update(item.provider.id, model.id, (draft) => {
