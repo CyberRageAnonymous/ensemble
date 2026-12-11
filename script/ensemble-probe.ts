@@ -75,78 +75,53 @@ type Shape = {
   debug?: boolean
 }
 
-const fakeModels = { "leader-1": { name: "Leader 1" }, "worker-1": { name: "Worker 1" } }
+const fakeModels = {
+  "leader-1": {
+    name: "Leader 1",
+    capabilities: { tools: true, input: ["text"], output: ["text"] },
+    cost: { input: 0, output: 0 },
+    limit: { context: 100_000, output: 10_000 },
+  },
+  "worker-1": {
+    name: "Worker 1",
+    capabilities: { tools: true, input: ["text"], output: ["text"] },
+    cost: { input: 0, output: 0 },
+    limit: { context: 100_000, output: 10_000 },
+  },
+}
 
 const shapes: Shape[] = [
   {
-    name: "openai-override-debug",
-    leaderRef: "openai/leader-1",
-    workerRef: "openai/worker-1",
-    config: () => ({
-      model: "openai/leader-1",
-      provider: { openai: { settings: { baseURL, apiKey: KEY }, models: fakeModels } },
-      permissions,
-    }),
-    env: { OPENAI_API_KEY: KEY },
-    debug: true,
-  },
-  {
-    name: "groq-override",
-    leaderRef: "groq/leader-1",
-    workerRef: "groq/worker-1",
-    config: () => ({
-      model: "groq/leader-1",
-      provider: { groq: { settings: { baseURL, apiKey: KEY }, models: fakeModels } },
-      permissions,
-    }),
-    env: { GROQ_API_KEY: KEY },
-  },
-  {
-    name: "deepseek-override",
-    leaderRef: "deepseek/leader-1",
-    workerRef: "deepseek/worker-1",
-    config: () => ({
-      model: "deepseek/leader-1",
-      provider: { deepseek: { settings: { baseURL, apiKey: KEY }, models: fakeModels } },
-      permissions,
-    }),
-    env: { DEEPSEEK_API_KEY: KEY },
-  },
-  {
-    name: "openai-per-model-baseurl",
-    leaderRef: "openai/leader-1",
-    workerRef: "openai/worker-1",
-    config: () => ({
-      model: "openai/leader-1",
-      provider: {
-        openai: {
-          settings: { apiKey: KEY },
-          models: {
-            "leader-1": { name: "Leader 1", settings: { baseURL } },
-            "worker-1": { name: "Worker 1", settings: { baseURL } },
-          },
-        },
-      },
-      permissions,
-    }),
-    env: { OPENAI_API_KEY: KEY },
-  },
-  {
-    name: "fake-provider-npm-key",
+    // Mirrors the repo's own verifierConfig fixture (packages/cli/test/acp/subprocess.ts).
+    name: "fake-provider-fixture-shape",
     leaderRef: "fake/leader-1",
     workerRef: "fake/worker-1",
     config: () => ({
+      update: "disable",
       model: "fake/leader-1",
-      provider: {
+      providers: {
         fake: {
-          npm: "@ai-sdk/openai-compatible",
           name: "Fake",
+          package: "aisdk:@ai-sdk/openai-compatible",
           settings: { baseURL, apiKey: KEY },
           models: fakeModels,
         },
       },
       permissions,
     }),
+  },
+  {
+    name: "openai-override-providers-plural",
+    leaderRef: "openai/leader-1",
+    workerRef: "openai/worker-1",
+    config: () => ({
+      update: "disable",
+      model: "openai/leader-1",
+      providers: { openai: { settings: { baseURL, apiKey: KEY }, models: fakeModels } },
+      permissions,
+    }),
+    env: { OPENAI_API_KEY: KEY },
+    debug: true,
   },
 ]
 
