@@ -2,10 +2,11 @@ import fs from "node:fs"
 import path from "node:path"
 import { Path } from "./global.js"
 
-/** Ensemble team selection persisted next to the other client state: up to five models ("providerID/modelID", repeats allowed); one of them leads. */
+/** Ensemble team selection persisted next to the other client state: up to five models ("providerID/modelID", repeats allowed); one of them leads. The chat room lets the leader and its subagents message each other; it defaults to on. */
 export interface EnsembleState {
   readonly models: readonly string[]
   readonly leader?: string
+  readonly chatroom?: boolean
 }
 
 export const MAX_ENSEMBLE_MODELS = 5
@@ -24,13 +25,14 @@ function clean(models: unknown): string[] {
 
 export function readEnsembleState(file: string = ensembleStateFile()): EnsembleState {
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as { models?: unknown; leader?: unknown }
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as { models?: unknown; leader?: unknown; chatroom?: unknown }
     const models = clean(parsed.models)
     const leader =
       typeof parsed.leader === "string" && models.includes(parsed.leader) ? parsed.leader : undefined
-    return leader === undefined ? { models } : { models, leader }
+    const chatroom = parsed.chatroom !== false
+    return { models, chatroom, ...(leader === undefined ? {} : { leader }) }
   } catch {
-    return { models: [] }
+    return { models: [], chatroom: true }
   }
 }
 
@@ -39,14 +41,17 @@ export function writeEnsembleState(state: EnsembleState, file: string = ensemble
   const leader = state.leader !== undefined && models.includes(state.leader) ? state.leader : undefined
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const tmp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, `${JSON.stringify({ models, ...(leader === undefined ? {} : { leader }) }, null, 2)}\n`)
+  fs.writeFileSync(
+    tmp,
+    `${JSON.stringify({ models, chatroom: state.chatroom !== false, ...(leader === undefined ? {} : { leader }) }, null, 2)}\n`,
+  )
   fs.renameSync(tmp, file)
 }
 
 /** Append one slot for the ref (repeats allowed) until the five-model cap. */
 export function addEnsembleModel(state: EnsembleState, ref: string): EnsembleState {
   if (state.models.length >= MAX_ENSEMBLE_MODELS) return state
-  return { models: [...state.models, ref], ...(state.leader === undefined ? {} : { leader: state.leader }) }
+  return { ...state, models: [...state.models, ref] }
 }
 
 /** Remove the last slot of the ref; the leader clears when its last slot goes away. */
@@ -55,13 +60,17 @@ export function removeEnsembleModel(state: EnsembleState, ref: string): Ensemble
   if (index < 0) return state
   const models = state.models.filter((_, i) => i !== index)
   const leader = state.leader !== undefined && models.includes(state.leader) ? state.leader : undefined
-  return leader === undefined ? { models } : { models, leader }
+  return leader === undefined ? { ...state, models, leader: undefined } : { ...state, models, leader }
 }
 
 export function markEnsembleLeader(state: EnsembleState, ref: string): EnsembleState {
   if (!state.models.includes(ref)) {
     if (state.models.length >= MAX_ENSEMBLE_MODELS) return state
-    return { models: [...state.models, ref], leader: ref }
+    return { ...state, models: [...state.models, ref], leader: ref }
   }
-  return { models: state.models, leader: ref }
+  return { ...state, leader: ref }
+}
+
+export function setEnsembleChatroom(state: EnsembleState, on: boolean): EnsembleState {
+  return { ...state, chatroom: on }
 }

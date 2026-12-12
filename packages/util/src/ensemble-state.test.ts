@@ -8,6 +8,7 @@ import {
   markEnsembleLeader,
   readEnsembleState,
   removeEnsembleModel,
+  setEnsembleChatroom,
   writeEnsembleState,
   type EnsembleState,
 } from "./ensemble-state.js"
@@ -20,16 +21,17 @@ function scratch() {
 test("round-trips through the state file and tolerates a missing or broken one", () => {
   const file = scratch()
   try {
-    expect(readEnsembleState(file)).toEqual({ models: [] })
+    expect(readEnsembleState(file)).toEqual({ models: [], chatroom: true })
     writeEnsembleState({ models: ["openai/gpt-5", "anthropic/claude-sonnet-4"], leader: "openai/gpt-5" }, file)
     expect(readEnsembleState(file)).toEqual({
       models: ["openai/gpt-5", "anthropic/claude-sonnet-4"],
       leader: "openai/gpt-5",
+      chatroom: true,
     })
     writeFileSync(file, "not json", "utf8")
-    expect(readEnsembleState(file)).toEqual({ models: [] })
+    expect(readEnsembleState(file)).toEqual({ models: [], chatroom: true })
     writeFileSync(file, JSON.stringify({ models: ["a/b", 42, ""], leader: "missing/model" }), "utf8")
-    expect(readEnsembleState(file)).toEqual({ models: ["a/b"] })
+    expect(readEnsembleState(file)).toEqual({ models: ["a/b"], chatroom: true })
   } finally {
     rmSync(join(file, ".."), { recursive: true, force: true })
   }
@@ -59,6 +61,24 @@ test("leader survives duplicate removal but clears with its last slot", () => {
   state = removeEnsembleModel(state, "openai/gpt-5")
   expect(state.leader).toBeUndefined()
   expect(state.models).toEqual(["anthropic/claude-sonnet-4"])
+})
+
+test("chatroom defaults on, persists off, and survives team edits", () => {
+  const file = scratch()
+  try {
+    let state = setEnsembleChatroom({ models: ["a/b"] }, false)
+    expect(state.chatroom).toBe(false)
+    state = addEnsembleModel(state, "c/d")
+    state = markEnsembleLeader(state, "c/d")
+    expect(state.chatroom).toBe(false)
+    writeEnsembleState(state, file)
+    expect(readEnsembleState(file).chatroom).toBe(false)
+    expect(readEnsembleState(file).leader).toBe("c/d")
+    writeEnsembleState({ models: ["a/b"] }, file)
+    expect(readEnsembleState(file).chatroom).toBe(true)
+  } finally {
+    rmSync(join(file, ".."), { recursive: true, force: true })
+  }
 })
 
 test("written file keeps only valid refs and a valid leader", () => {

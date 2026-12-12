@@ -266,6 +266,11 @@ export const Plugin = {
             `Ensemble mode is on. The user selected these models to work together (up to five, repeats allowed):`,
             ...ensemble.models.map((ref) => `- ${ref}${ref === leader ? " (leader)" : ""}`),
             `You are the leader (${leader}): split the work into scoped pieces and delegate each piece with subagent, passing model="<providerID/modelID>" to run it on a selected worker model. In ensemble mode you may set the model parameter freely, choosing only from the list above. At most ${MAX_ENSEMBLE_SUBAGENTS} subagents may run at once, and subagents cannot spawn subagents of their own. Review every result, fix gaps yourself, and own the final answer.`,
+            ...(ensemble.chatroom === false
+              ? []
+              : [
+                  "The ensemble chat room is on: when a subagent is stuck it can ask you or its siblings for help with the ensemble_room tool, and replies arrive back the same way. Tell subagents they may use it when they need information only another session has.",
+                ]),
           ].join("\n")
         }
       })
