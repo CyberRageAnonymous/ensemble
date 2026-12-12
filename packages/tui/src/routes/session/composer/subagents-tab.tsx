@@ -13,12 +13,14 @@ import { Keymap } from "../../../context/keymap"
 import { useComposerTab } from "./context"
 import { withTimestampedFallback } from "@opencode/util/session-title-fallback"
 import { ownedJobs, sessionFamily } from "../../../util/session"
+import { useEnsembleTeam } from "../../../ensemble-team"
 
 interface SubagentEntry {
   sessionID: string
   agent: string
   title: string
   status: string
+  model: string | undefined
   // Running jobs in its tree. A subagent stays active while any of them runs.
   jobs: string[]
   current: boolean
@@ -40,34 +42,46 @@ export function SubagentsTab(props: { sessionID: string }) {
   // The session route remounts on navigation, so the filter lives in TUI memory and only ctrl+a changes it.
   const [filter, updateFilter] = useStorage().memory("subagents-filter", { initial: { active: true } })
 
-  const entries = createMemo<SubagentEntry[]>(() => {
+  const family = createMemo<SubagentEntry[]>(() => {
     if (!composer.active("subagents")) return []
     const current = session()
     if (!current) return []
 
     const jobs = data.job.list(data.session.root(current.id))
-    const result = sessionFamily<SessionInfo>(data.session.list(), current.id).map(
-      ({ session, prefix }): SubagentEntry => {
-        const title = withTimestampedFallback(session)
-        const agentMatch = title.match(/@(\w+) subagent/)
-        return {
-          sessionID: session.id,
-          agent: session.agent
-            ? Locale.titlecase(session.agent)
-            : agentMatch
-              ? Locale.titlecase(agentMatch[1])
-              : "Subagent",
-          title: agentMatch ? title.replace(agentMatch[0], "").trim() || title : title,
-          status: data.session.status(session.id),
-          jobs: ownedJobs(jobs, session.id, (id) => data.session.get(id)?.parentID).map((job) => job.id),
-          current: session.id === route.sessionID,
-          prefix,
-        }
-      },
-    )
-
-    return result.filter((entry) => filter.active === (entry.status === "running" || entry.jobs.length > 0))
+    return sessionFamily<SessionInfo>(data.session.list(), current.id).map(({ session, prefix }): SubagentEntry => {
+      const title = withTimestampedFallback(session)
+      const agentMatch = title.match(/@(\w+) subagent/)
+      return {
+        sessionID: session.id,
+        agent: session.agent
+          ? Locale.titlecase(session.agent)
+          : agentMatch
+            ? Locale.titlecase(agentMatch[1])
+            : "Subagent",
+        title: agentMatch ? title.replace(agentMatch[0], "").trim() || title : title,
+        status: data.session.status(session.id),
+        model: session.model ? `${session.model.providerID}/${session.model.id}` : undefined,
+        jobs: ownedJobs(jobs, session.id, (id) => data.session.get(id)?.parentID).map((job) => job.id),
+        current: session.id === route.sessionID,
+        prefix,
+      }
+    })
   })
+
+  const entries = createMemo<SubagentEntry[]>(() =>
+    family().filter((entry) => filter.active === (entry.status === "running" || entry.jobs.length > 0)),
+  )
+
+  const team = useEnsembleTeam()
+  const teamRows = createMemo(() =>
+    [...new Set(team().models)].map((ref) => ({
+      ref,
+      leader: team().leader === ref,
+      running: family().filter(
+        (entry) => entry.model === ref && (entry.status === "running" || entry.jobs.length > 0),
+      ).length,
+    })),
+  )
 
   let selectedSessionID = ""
   let wasActive = false
@@ -203,7 +217,23 @@ export function SubagentsTab(props: { sessionID: string }) {
 
   return (
     <Show when={composer.active("subagents")}>
-      <scrollbox scrollbarOptions={{ visible: false }} maxHeight={5} ref={(r: ScrollBoxRenderable) => (scroll = r)}>
+      <box flexDirection="column">
+        <Show when={teamRows().length > 0}>
+          <box flexDirection="column" paddingBottom={1}>
+            <For each={teamRows()}>
+              {(row) => (
+                <text fg={theme.text.muted} wrapMode="none">
+                  {row.running > 0 ? "●" : "○"} {row.ref}
+                  {row.leader ? " · leader" : ""} — {row.running > 0 ? `running ×${row.running}` : "idle"}
+                </text>
+              )}
+            </For>
+            <text fg={theme.text.muted} wrapMode="none">
+              Chat room: {team().chatroom === false ? "off" : "on"}
+            </text>
+          </box>
+        </Show>
+        <scrollbox scrollbarOptions={{ visible: false }} maxHeight={5} ref={(r: ScrollBoxRenderable) => (scroll = r)}>
         <Show
           when={entries().length > 0}
           fallback={<text fg={theme.text.muted}> No {filter.active ? "active" : "inactive"} subagents</text>}
@@ -259,7 +289,8 @@ export function SubagentsTab(props: { sessionID: string }) {
             }}
           </For>
         </Show>
-      </scrollbox>
+        </scrollbox>
+      </box>
     </Show>
   )
 }

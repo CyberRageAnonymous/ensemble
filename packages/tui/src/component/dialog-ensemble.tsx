@@ -3,9 +3,8 @@ import {
   MAX_ENSEMBLE_MODELS,
   addEnsembleModel,
   markEnsembleLeader,
-  readEnsembleState,
   removeEnsembleModel,
-  writeEnsembleState,
+  setEnsembleChatroom,
   type EnsembleState,
 } from "@opencode/util/ensemble-state"
 import * as fuzzysort from "fuzzysort"
@@ -14,6 +13,7 @@ import { DialogSelect } from "../ui/dialog-select"
 import { useData } from "../context/data"
 import { useLocation } from "../context/location"
 import { modelPreferenceKey } from "../model-preference"
+import { updateEnsembleTeam, useEnsembleTeam } from "../ensemble-team"
 
 type ModelRef = { providerID: string; modelID: string }
 
@@ -22,7 +22,7 @@ export function DialogEnsemble() {
   const data = useData()
   const location = useLocation()
   const [query, setQuery] = createSignal("")
-  const [team, setTeam] = createSignal<EnsembleState>(readEnsembleState())
+  const team = useEnsembleTeam()
 
   const providers = createMemo(
     () => new Map((data.location.provider.list(location.ref) ?? []).map((item) => [item.id, item])),
@@ -30,12 +30,7 @@ export function DialogEnsemble() {
   const models = createMemo(() => data.location.model.list(location.ref) ?? [])
 
   function apply(next: EnsembleState) {
-    setTeam(next)
-    try {
-      writeEnsembleState(next)
-    } catch {
-      // the in-memory team still applies to this session; the file will catch up on the next change
-    }
+    updateEnsembleTeam(next)
   }
 
   const options = createMemo(() => {
@@ -68,7 +63,8 @@ export function DialogEnsemble() {
   const title = createMemo(() => {
     const current = team()
     const leader = current.leader ? ` · leader ${current.leader}` : ""
-    return `Ensemble models · ${current.models.length}/${MAX_ENSEMBLE_MODELS} selected${leader} — enter toggles, esc done`
+    const room = current.chatroom === false ? "off" : "on"
+    return `Ensemble models · ${current.models.length}/${MAX_ENSEMBLE_MODELS} selected${leader} · chat room ${room} — enter adds, esc done`
   })
 
   return (
@@ -100,6 +96,11 @@ export function DialogEnsemble() {
             apply(markEnsembleLeader(team(), ref))
             local.model.set(value, { recent: true })
           },
+        },
+        {
+          command: "ensemble.dialog.chatroom",
+          title: () => (team().chatroom === false ? "chat room off" : "chat room on"),
+          onTrigger: () => apply(setEnsembleChatroom(team(), team().chatroom === false)),
         },
       ]}
       onFilter={setQuery}
