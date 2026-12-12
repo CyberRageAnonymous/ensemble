@@ -1,8 +1,7 @@
 import { createSignal } from "solid-js"
 import { readEnsembleState, writeEnsembleState, type EnsembleState } from "@opencode/util/ensemble-state"
 
-// One reactive handle on the persisted ensemble team so the picker, the
-// sidebar context box and the subagents tab all agree on it live.
+// shared team state: picker, sidebar and subagents tab all read this
 const [team, setTeam] = createSignal<EnsembleState>(readEnsembleState())
 
 export function useEnsembleTeam() {

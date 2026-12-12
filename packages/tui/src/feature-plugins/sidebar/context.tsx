@@ -45,8 +45,6 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
   })
   const activeModels = createMemo(() => teamModels().filter((ref) => runningModels().has(ref)).length)
 
-  // The spinner beside the chat room line turns while room traffic is fresh (30s from the last
-  // [ensemble room] note in any family session), so the user can see the room is actually alive.
   const [now, setNow] = createSignal(Date.now())
   onMount(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)

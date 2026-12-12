@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
-// Probes which custom-provider config shapes actually reach a local OpenAI-compatible
-// endpoint, then (with the first working shape) exercises ensemble delegation.
+// which custom-provider config shapes reach a local endpoint, then delegation smoke
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, readFileSync, existsSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"

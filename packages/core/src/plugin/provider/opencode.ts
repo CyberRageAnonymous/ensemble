@@ -520,8 +520,7 @@ export const OpencodePlugin = define<
       snapshot = next
       yield* publish(next)
       yield* guard(next)
-      // The provider stays available while signed out (free tier), so a provider reload alone leaves the
-      // model fold stale: paid models are gated on this snapshot's connection in the transform above.
+      // still available signed out, so a provider reload alone never refreshes the model fold
       yield* Effect.all(
         [
           ctx.provider.reload(),

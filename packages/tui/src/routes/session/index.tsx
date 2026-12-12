@@ -3602,7 +3602,7 @@ function Subagent(props: ToolProps) {
     const id = sessionID()
     return id ? data.session.get(id) : undefined
   })
-  // The leader does not always pass model explicitly; the child's own selected model is the truth.
+  // leader may not pass a model; the child's selected model is what counts
   const model = createMemo(() => {
     const models = data.location.model.list()
     const label = subagentModelLabel(stringValue(props.input.model), models)
@@ -3614,7 +3614,6 @@ function Subagent(props: ToolProps) {
     const id = sessionID()
     return props.part.state.status === "running" || Boolean(id && data.session.status(id) === "running")
   })
-  // Pull the child's info and transcript into the store so its model and live work can render here.
   createEffect(
     on(sessionID, (id) => {
       if (!id) return

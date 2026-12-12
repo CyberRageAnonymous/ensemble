@@ -2,7 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { Path } from "./global.js"
 
-/** Ensemble team selection persisted next to the other client state: up to five models ("providerID/modelID", repeats allowed); one of them leads. The chat room lets the leader and its subagents message each other; it defaults to on. */
+/** Team of up to five models ("providerID/modelID", repeats ok); one leads. Chat room on by default. */
 export interface EnsembleState {
   readonly models: readonly string[]
   readonly leader?: string
@@ -48,13 +48,13 @@ export function writeEnsembleState(state: EnsembleState, file: string = ensemble
   fs.renameSync(tmp, file)
 }
 
-/** Append one slot for the ref (repeats allowed) until the five-model cap. */
+/** add a slot (repeats ok) until the five cap */
 export function addEnsembleModel(state: EnsembleState, ref: string): EnsembleState {
   if (state.models.length >= MAX_ENSEMBLE_MODELS) return state
   return { ...state, models: [...state.models, ref] }
 }
 
-/** Remove the last slot of the ref; the leader clears when its last slot goes away. */
+/** remove the last slot; the leader clears when its last one goes */
 export function removeEnsembleModel(state: EnsembleState, ref: string): EnsembleState {
   const index = state.models.lastIndexOf(ref)
   if (index < 0) return state

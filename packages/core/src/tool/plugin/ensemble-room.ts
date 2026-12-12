@@ -113,8 +113,7 @@ export const Plugin = {
                 `Reply with the ${name} tool (to="${sender.id}") only if you have information that helps; do not acknowledge receipt. Otherwise treat this as background information and continue your current work; it is not a new user task.`,
               ].join("\n")
 
-              // Running sessions consume the note at their next step boundary; idle ones (a leader
-              // between turns, a worker waiting on an answer) are woken like a background result.
+              // running sessions pick it up next step; idle ones get woken, same as a background result
               const active = yield* sessions.active
               const results = yield* Effect.forEach(
                 targets,

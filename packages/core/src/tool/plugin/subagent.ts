@@ -142,8 +142,7 @@ export const Plugin = {
               }
 
               const model = override ?? agent.model ?? parent.model
-              // Parallel calls from one turn must not all pass the running-count check before any
-              // create lands, so the check and the spawn it guards run under one lock.
+              // hold the lock across the count check so parallel calls can't race past the cap
               const spawn = Effect.gen(function* () {
                 if (existing === undefined) {
                   const ensemble = readEnsembleState()
