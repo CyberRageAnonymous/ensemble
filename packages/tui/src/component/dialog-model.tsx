@@ -110,8 +110,6 @@ function DialogConnectedModels(props: {
     sortModelOptions(
       models()
         .filter((model) => model.status !== "deprecated")
-        // The upstream free tier rejects ensemble's 1.x version, so its models can never run here.
-        .filter((model) => !(model.providerID === "opencode" && isFreeModel(model)))
         .filter(
           (model) =>
             !props.integrationID ||
@@ -165,8 +163,6 @@ function DialogConnectedModels(props: {
       return items.flatMap((item) => {
         const model = models().find((model) => model.providerID === item.providerID && model.id === item.modelID)
         if (!model) return []
-        // The upstream free tier rejects ensemble's 1.x version, so its models can never run here.
-        if (model.providerID === "opencode" && isFreeModel(model)) return []
         const provider = providers().get(model.providerID)
         return [
           {

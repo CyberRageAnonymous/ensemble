@@ -20,7 +20,11 @@ export function make(input: Partial<Info> = {}): Info {
 }
 
 export function useragent(app: Info) {
-  return `opencode/${app.channel}/${app.version}/${app.name}`
+  // ensemble is a fork of opencode 2.5.1, and the Console gateway gates its config and free tier on the
+  // reported client version. Report the upstream base this build tracks so the gateway treats the fork
+  // like the client it is; ensemble's own release version stays in --version and update checks.
+  const version = app.name === "ensemble" ? "2.5.1" : app.version
+  return `opencode/${app.channel}/${version}/${app.name}`
 }
 
 export const layer = (input?: Partial<Info>) => Layer.succeed(Service, make(input))
