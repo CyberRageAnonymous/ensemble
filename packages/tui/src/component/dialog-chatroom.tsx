@@ -1,5 +1,5 @@
 import { createMemo, For, Show } from "solid-js"
-import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core"
+import { RGBA, TextAttributes, type ScrollBoxRenderable } from "@opentui/core"
 import { useKeyboard } from "@opentui/solid"
 import { useData } from "../context/data"
 import { useTheme } from "../context/theme"
@@ -8,10 +8,13 @@ import { useTerminalDimensions } from "../util/terminal-dimensions"
 import { getScrollAcceleration } from "../util/scroll"
 import { Locale } from "../util/locale"
 import { DIALOG_INSET, DialogBleed, DialogFooter, DialogHeader, DialogLayout } from "../ui/dialog"
-import { collectRoomEntries, sessionRoot } from "../util/chatroom"
+import { SplitBorder } from "../ui/border"
+import { collectRoomEntries, roomAccent, sessionRoot } from "../util/chatroom"
+import { useEnsembleTeam } from "../ensemble-team"
 
 export function DialogChatRoom(props: { sessionID: string }) {
   const data = useData()
+  const team = useEnsembleTeam()
   const theme = useTheme().surface("dialog")
   const overlay = useTheme()
   const config = useConfig().data
@@ -19,14 +22,15 @@ export function DialogChatRoom(props: { sessionID: string }) {
   const maxHeight = createMemo(() => Math.max(8, Math.floor(dimensions().height * 0.6)))
   let scroll: ScrollBoxRenderable | undefined
 
+  const rootID = createMemo(() => sessionRoot((id) => data.session.get(id), props.sessionID))
   const entries = createMemo(() => {
-    const rootID = sessionRoot((id) => data.session.get(id), props.sessionID)
-    if (!rootID) return []
+    const root = rootID()
+    if (!root) return []
     return collectRoomEntries({
       sessions: data.session.list(),
       get: (id) => data.session.get(id),
       listMessages: (id) => data.session.message.list(id),
-      rootID,
+      rootID: root,
     })
   })
 
@@ -45,9 +49,19 @@ export function DialogChatRoom(props: { sessionID: string }) {
       header={
         <DialogHeader
           titleView={
-            <text attributes={TextAttributes.BOLD} fg={theme.text.base} flexShrink={0}>
-              Chat room
-            </text>
+            <box flexDirection="row" gap={2} flexShrink={0}>
+              <text attributes={TextAttributes.BOLD} fg={theme.text.base}>
+                Chat room
+              </text>
+              <text fg={theme.text.muted} wrapMode="none">
+                {entries().length} messages
+              </text>
+              <Show when={team().chatroom === false}>
+                <text fg={theme.text.muted} wrapMode="none">
+                  off
+                </text>
+              </Show>
+            </box>
           }
         />
       }
@@ -62,20 +76,28 @@ export function DialogChatRoom(props: { sessionID: string }) {
           scrollbarOptions={{ visible: false }}
           scrollAcceleration={getScrollAcceleration(config)}
         >
-          <box paddingLeft={DIALOG_INSET} paddingRight={DIALOG_INSET} paddingTop={1} paddingBottom={1}>
-            <Show
-              when={entries().length > 0}
-              fallback={<text fg={theme.text.muted}>No room messages yet</text>}
-            >
+          <box paddingLeft={DIALOG_INSET} paddingRight={DIALOG_INSET} paddingTop={1} paddingBottom={1} gap={1}>
+            <Show when={entries().length > 0} fallback={<text fg={theme.text.muted}>No room messages yet</text>}>
               <For each={entries()}>
-                {(entry) => (
-                  <box flexDirection="column" paddingBottom={1}>
-                    <text fg={theme.text.muted} wrapMode="none">
-                      {entry.label} · {Locale.time(entry.time)}
-                    </text>
-                    <text fg={theme.text.base}>{entry.body}</text>
-                  </box>
-                )}
+                {(entry) => {
+                  const accent = RGBA.fromHex(roomAccent(entry.senderID, rootID() ?? entry.senderID))
+                  return (
+                    <box
+                      border={["left"]}
+                      customBorderChars={SplitBorder.customBorderChars}
+                      borderColor={accent}
+                      paddingLeft={1}
+                      paddingRight={1}
+                      flexDirection="column"
+                    >
+                      <text wrapMode="none">
+                        <span style={{ fg: accent, attributes: TextAttributes.BOLD }}>{entry.label}</span>
+                        <span style={{ fg: theme.text.muted }}> · {Locale.time(entry.time)}</span>
+                      </text>
+                      <text fg={theme.text.base}>{entry.body}</text>
+                    </box>
+                  )
+                }}
               </For>
             </Show>
           </box>

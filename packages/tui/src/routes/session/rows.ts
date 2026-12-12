@@ -22,6 +22,7 @@ import {
   defaultVerbosity,
 } from "./grouping/session"
 import { groupID } from "./anchors"
+import { isRoomMessage } from "../../util/chatroom"
 export type { CacheUsage, PartRef, SessionRow } from "./grouping/session"
 
 /**
@@ -64,7 +65,9 @@ export function createSessionRows(
     const queued = new Set(
       pending.flatMap((item) => (item.type === "user" && item.delivery === "queue" ? [item.id] : [])),
     )
-    const visible = queued.size === 0 ? messages : messages.filter((message) => !queued.has(message.id))
+    const visible = (queued.size === 0 ? messages : messages.filter((message) => !queued.has(message.id))).filter(
+      (message) => !isRoomMessage(message),
+    )
     const boundary = revertBoundary()
     // IDs don't follow the transcript: a queued or steered prompt keeps the ID it was admitted with and moves to the end
     // on delivery, so hide from the boundary's place. Only a boundary that isn't loaded falls back to IDs.

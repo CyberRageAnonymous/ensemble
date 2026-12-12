@@ -2,6 +2,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js"
 import { contextUsage } from "../../util/session"
 import { useEnsembleTeam } from "../../ensemble-team"
+import { collectRoomEntries } from "../../util/chatroom"
 import { Spinner } from "../../component/spinner"
 
 const money = new Intl.NumberFormat("en-US", {
@@ -54,19 +55,15 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
     if (teamModels().length === 0) return undefined
     const current = session()
     if (!current) return undefined
-    const root = rootOf(current.id)
-    let latest: number | undefined
-    for (const info of props.context.data.session.list()) {
-      if (rootOf(info.id) !== root) continue
-      for (const message of props.context.data.session.message.list(info.id)) {
-        if (!("content" in message)) continue
-        for (const part of message.content) {
-          if (part.type !== "text" || !part.text.includes("[ensemble room]")) continue
-          if (latest === undefined || message.time.created > latest) latest = message.time.created
-        }
-      }
-    }
-    return latest
+    const rootID = rootOf(current.id)
+    if (!rootID) return undefined
+    const entries = collectRoomEntries({
+      sessions: props.context.data.session.list(),
+      get: (id) => props.context.data.session.get(id),
+      listMessages: (id) => props.context.data.session.message.list(id),
+      rootID,
+    })
+    return entries.at(-1)?.time
   })
   const roomSpin = createMemo(() => {
     const latest = roomLatest()
