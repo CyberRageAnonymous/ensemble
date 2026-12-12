@@ -110,16 +110,21 @@ export const Plugin = {
                 "",
                 text.length > MAX_MESSAGE_LENGTH ? `${text.slice(0, MAX_MESSAGE_LENGTH)}…` : text,
                 "",
-                `Reply with the ${name} tool (to="${sender.id}") if you can help. Otherwise treat this as background information and continue your current work; it is not a new user task.`,
+                `Reply with the ${name} tool (to="${sender.id}") only if you have information that helps; do not acknowledge receipt. Otherwise treat this as background information and continue your current work; it is not a new user task.`,
               ].join("\n")
 
+              // Running sessions consume the note at their next step boundary; idle ones (a leader
+              // between turns, a worker waiting on an answer) are woken like a background result.
+              const active = yield* sessions.active
               const results = yield* Effect.forEach(
                 targets,
                 (target) =>
-                  sessions.prompt({ sessionID: target, text: body, resume: false }).pipe(
-                    Effect.as({ target, ok: true }),
-                    Effect.catch(() => Effect.succeed({ target, ok: false })),
-                  ),
+                  sessions
+                    .prompt({ sessionID: target, text: body, ...(active.has(target) ? { resume: false } : {}) })
+                    .pipe(
+                      Effect.as({ target, ok: true }),
+                      Effect.catch(() => Effect.succeed({ target, ok: false })),
+                    ),
                 { concurrency: 4 },
               )
               const delivered = results.filter((result) => result.ok).map((result) => result.target)
@@ -134,7 +139,7 @@ export const Plugin = {
                   results.some((result) => !result.ok)
                     ? `Failed to reach: ${results.filter((result) => !result.ok).map((result) => result.target).join(", ")}.`
                     : "",
-                  "They will see it at their next step; idle sessions receive it when they next run. Keep working; do not wait or poll for a reply.",
+                  "They will see it at their next step; idle sessions are woken with it like a background result. Keep working; do not wait or poll for a reply.",
                 ]
                   .filter(Boolean)
                   .join("\n"),
