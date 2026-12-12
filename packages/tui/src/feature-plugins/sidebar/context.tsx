@@ -1,7 +1,8 @@
 import { Plugin } from "@opencode/plugin/tui"
-import { createMemo, Show } from "solid-js"
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js"
 import { contextUsage } from "../../util/session"
 import { useEnsembleTeam } from "../../ensemble-team"
+import { Spinner } from "../../component/spinner"
 
 const money = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -20,20 +21,20 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
 
   const team = useEnsembleTeam()
   const teamModels = createMemo(() => [...new Set(team().models)])
+  const rootOf = (id: string) => {
+    let info = props.context.data.session.get(id)
+    const seen = new Set<string>()
+    while (info?.parentID && !seen.has(info.id)) {
+      seen.add(info.id)
+      info = props.context.data.session.get(info.parentID)
+    }
+    return info?.id
+  }
   const runningModels = createMemo(() => {
     const current = session()
     const counts = new Map<string, number>()
     if (!current) return counts
     const data = props.context.data
-    const rootOf = (id: string) => {
-      let info = data.session.get(id)
-      const seen = new Set<string>()
-      while (info?.parentID && !seen.has(info.id)) {
-        seen.add(info.id)
-        info = data.session.get(info.parentID)
-      }
-      return info?.id
-    }
     const root = rootOf(current.id)
     for (const info of data.session.list()) {
       if (rootOf(info.id) !== root || data.session.status(info.id) !== "running" || !info.model) continue
@@ -43,6 +44,36 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
     return counts
   })
   const activeModels = createMemo(() => teamModels().filter((ref) => runningModels().has(ref)).length)
+
+  // The spinner beside the chat room line turns while room traffic is fresh (30s from the last
+  // [ensemble room] note in any family session), so the user can see the room is actually alive.
+  const [now, setNow] = createSignal(Date.now())
+  onMount(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    onCleanup(() => clearInterval(timer))
+  })
+  const roomLatest = createMemo(() => {
+    if (teamModels().length === 0) return undefined
+    const current = session()
+    if (!current) return undefined
+    const root = rootOf(current.id)
+    let latest: number | undefined
+    for (const info of props.context.data.session.list()) {
+      if (rootOf(info.id) !== root) continue
+      for (const message of props.context.data.session.message.list(info.id)) {
+        if (!("content" in message)) continue
+        for (const part of message.content) {
+          if (part.type !== "text" || !part.text.includes("[ensemble room]")) continue
+          if (latest === undefined || message.time.created > latest) latest = message.time.created
+        }
+      }
+    }
+    return latest
+  })
+  const roomSpin = createMemo(() => {
+    const latest = roomLatest()
+    return latest !== undefined && now() - latest < 30_000
+  })
 
   return (
     <Show when={state() || cost() > 0 || teamModels().length > 0}>
@@ -66,7 +97,12 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
         </Show>
       </Show>
       <Show when={teamModels().length > 0}>
-        <text fg={theme.text.muted}>Chat room: {team().chatroom === false ? "off" : "on"}</text>
+        <box flexDirection="row" gap={1}>
+          <Show when={roomSpin()}>
+            <Spinner />
+          </Show>
+          <text fg={theme.text.muted}>Chat room: {team().chatroom === false ? "off" : "on"}</text>
+        </box>
         <text fg={theme.text.muted}>
           Models: {activeModels()}/{teamModels().length} running
         </text>
