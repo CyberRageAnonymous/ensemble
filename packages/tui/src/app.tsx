@@ -67,6 +67,8 @@ import { LocalProvider, useLocal } from "./context/local"
 import { PermissionProvider } from "./context/permission"
 import { DialogModel, openAfterSignIn } from "./component/dialog-model"
 import { DialogEnsemble } from "./component/dialog-ensemble"
+import { setEnsembleChatroom } from "@opencode/util/ensemble-state"
+import { updateEnsembleTeam, useEnsembleTeam } from "./ensemble-team"
 import { useConnected } from "./component/use-connected"
 import { DialogMcp } from "./component/dialog-mcp"
 import { DialogUsage } from "./component/usage"
@@ -947,6 +949,18 @@ function App() {
         slash: { name: "ensemble" },
         run: () => {
           dialog.replace(() => <DialogEnsemble />)
+        },
+      },
+      {
+        name: "ensemble.chatroom",
+        title: "Toggle ensemble chat room",
+        suggested: true,
+        category: "Agent",
+        slash: { name: "room" },
+        run: () => {
+          const next = useEnsembleTeam()().chatroom === false
+          updateEnsembleTeam(setEnsembleChatroom(useEnsembleTeam()(), next))
+          toast.show({ message: `Ensemble chat room ${next ? "on" : "off"}`, variant: "info" })
         },
       },
       {
