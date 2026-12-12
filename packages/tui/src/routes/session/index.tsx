@@ -3588,6 +3588,7 @@ function WebSearch(props: ToolProps) {
 function Subagent(props: ToolProps) {
   const { navigate } = useRoute()
   const data = useData()
+  const theme = useTheme()
   const sessionID = createMemo(
     () =>
       stringValue(props.metadata.sessionID) ??
@@ -3597,28 +3598,76 @@ function Subagent(props: ToolProps) {
   )
   const description = createMemo(() => stringValue(props.input.description))
   const continuation = createMemo(() => Boolean(stringValue(props.input.sessionID)))
-  const model = createMemo(() => subagentModelLabel(stringValue(props.input.model), data.location.model.list()))
+  const child = createMemo(() => {
+    const id = sessionID()
+    return id ? data.session.get(id) : undefined
+  })
+  // The leader does not always pass model explicitly; the child's own selected model is the truth.
+  const model = createMemo(() => {
+    const models = data.location.model.list()
+    const label = subagentModelLabel(stringValue(props.input.model), models)
+    if (label) return label
+    const selected = child()?.model
+    return selected ? subagentModelLabel(`${selected.providerID}/${selected.id}`, models) : undefined
+  })
   const isRunning = createMemo(() => {
     const id = sessionID()
     return props.part.state.status === "running" || Boolean(id && data.session.status(id) === "running")
   })
+  // Pull the child's info and transcript into the store so its model and live work can render here.
+  createEffect(
+    on(sessionID, (id) => {
+      if (!id) return
+      void data.session.sync(id).catch(() => {})
+      void data.session.message.sync(id).catch(() => {})
+    }),
+  )
+  const activity = createMemo(() => {
+    const id = sessionID()
+    if (!id) return [] as string[]
+    const lines: string[] = []
+    for (const message of data.session.message.list(id)) {
+      if (message.type !== "assistant") continue
+      for (const part of message.content) {
+        if (part.type === "reasoning" && part.text.trim()) lines.push(`thinking: ${oneLine(part.text)}`)
+        else if (part.type === "text" && part.text.trim()) lines.push(oneLine(part.text))
+        else if (part.type === "tool")
+          lines.push(
+            `${part.state.status === "completed" ? "✓" : part.state.status === "error" ? "✕" : "→"} ${part.name}`,
+          )
+      }
+    }
+    return lines.slice(-6)
+  })
 
   return (
-    <InlineTool
-      icon={isRunning() ? "│" : continuation() ? "↳" : props.part.state.status === "completed" ? "✓" : "│"}
-      spinner={isRunning()}
-      running={isRunning()}
-      complete={description()}
-      pending="Delegating…"
-      part={props.part}
-      onClick={() => {
-        const id = sessionID()
-        if (id) navigate({ type: "session", sessionID: id })
-      }}
-    >
-      {`${continuation() ? "Continue subagent" : `${Locale.titlecase(stringValue(props.input.agent) ?? stringValue(props.input.subagent_type) ?? "General")} Subagent`} — ${description() ?? "Subagent"}${model() ? ` · ${model()}` : ""}`}
-    </InlineTool>
+    <box flexDirection="column">
+      <InlineTool
+        icon={isRunning() ? "│" : continuation() ? "↳" : props.part.state.status === "completed" ? "✓" : "│"}
+        spinner={isRunning()}
+        running={isRunning()}
+        complete={description()}
+        pending="Delegating…"
+        part={props.part}
+        onClick={() => {
+          const id = sessionID()
+          if (id) navigate({ type: "session", sessionID: id })
+        }}
+      >
+        {`${continuation() ? "Continue subagent" : `${Locale.titlecase(stringValue(props.input.agent) ?? stringValue(props.input.subagent_type) ?? "General")} Subagent`} — ${description() ?? "Subagent"}${model() ? ` · ${model()}` : ""}`}
+      </InlineTool>
+      <Show when={activity().length > 0}>
+        <box flexDirection="column" paddingLeft={2}>
+          <For each={activity()}>{(line) => <text fg={theme.text.muted}>{line}</text>}</For>
+        </box>
+      </Show>
+    </box>
   )
+}
+
+function oneLine(text: string) {
+  const line = text.replace(/\s+/g, " ").trim()
+  return line.length > 110 ? `${line.slice(0, 109)}…` : line
 }
 
 export function subagentModelLabel(
