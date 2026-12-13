@@ -73,8 +73,8 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
   return (
     <Show when={state() || cost() > 0 || teamModels().length > 0}>
       <box>
-        <text fg={theme.text.base}>
-          <b>Context</b>
+        <text fg={theme.text.muted}>
+          <b>CONTEXT</b>
         </text>
       <Show when={state() || cost() > 0}>
         <Show when={state()}>

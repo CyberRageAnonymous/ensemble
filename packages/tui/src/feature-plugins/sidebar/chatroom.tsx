@@ -33,8 +33,8 @@ export function SidebarChatRoom(props: { context: Plugin.Context; sessionID: str
           props.context.ui.dialog.set({ size: "large", centered: true })
         }}
       >
-        <text fg={theme.text.base}>
-          <b>Chat room</b>
+        <text fg={theme.text.muted}>
+          <b>CHAT ROOM</b>
         </text>
         <Show
           when={entries().length > 0}

@@ -68,7 +68,7 @@ export function Dialog(
         paddingTop={props.centered ? 0 : dimensions().height / 4}
         left={0}
         top={0}
-        backgroundColor={RGBA.fromInts(0, 0, 0, 150)}
+        backgroundColor={RGBA.fromInts(8, 5, 18, 170)}
       >
         <box
           onMouseUp={(e: { stopPropagation(): void }) => {
@@ -81,6 +81,8 @@ export function Dialog(
           width={dialogWidth(props.size ?? "medium")}
           maxWidth={dimensions().width - 2}
           backgroundColor={theme.background.base}
+          border={["top", "bottom", "left", "right"]}
+          borderColor={theme.border.base}
           paddingTop={1}
         >
           {props.children}
