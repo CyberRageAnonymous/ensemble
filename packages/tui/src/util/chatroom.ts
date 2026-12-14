@@ -54,6 +54,35 @@ export function sessionRoot(get: (id: string) => SessionInfo | undefined, id: st
   return info?.id
 }
 
+export type RoomDataLike = {
+  list: () => readonly SessionInfo[]
+  get: (id: string) => SessionInfo | undefined
+  sync: (id: string, options?: { children?: boolean }) => Promise<unknown>
+  messageSync: (id: string) => Promise<unknown>
+  messageMore: (id: string) => boolean
+  messageLoadMore: (id: string) => Promise<unknown>
+}
+
+// The store only holds the newest page per session after a reopen, so older room
+// notes look gone even though they are still in the transcripts. Pull every
+// family session in and page back through the rest.
+export async function loadRoomFamily(data: RoomDataLike, rootID: string, full = false) {
+  await data.sync(rootID, { children: true }).catch(() => {})
+  const ids = data
+    .list()
+    .filter((info) => sessionRoot(data.get, info.id) === rootID)
+    .map((info) => info.id)
+  if (!ids.includes(rootID)) ids.unshift(rootID)
+  for (const id of ids) {
+    await data.messageSync(id).catch(() => {})
+    if (!full) continue
+    let guard = 0
+    while (data.messageMore(id) && guard++ < 50) {
+      await data.messageLoadMore(id).catch(() => {})
+    }
+  }
+}
+
 // One post lands as a copy in every recipient's transcript; keep the earliest copy only.
 export function collectRoomEntries(input: {
   sessions: readonly SessionInfo[]

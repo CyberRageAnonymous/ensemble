@@ -1,8 +1,8 @@
 import { Plugin } from "@opencode/plugin/tui"
-import { createMemo, For, Show } from "solid-js"
+import { createEffect, createMemo, For, on, Show } from "solid-js"
 import { RGBA } from "@opentui/core"
 import { useEnsembleTeam } from "../../ensemble-team"
-import { collectRoomEntries, roomAccent, roomSnippet, sessionRoot } from "../../util/chatroom"
+import { collectRoomEntries, loadRoomFamily, roomAccent, roomSnippet, sessionRoot } from "../../util/chatroom"
 import { DialogChatRoom } from "../../component/dialog-chatroom"
 
 export function SidebarChatRoom(props: { context: Plugin.Context; sessionID: string }) {
@@ -24,6 +24,25 @@ export function SidebarChatRoom(props: { context: Plugin.Context; sessionID: str
       rootID: root,
     }).slice(-8)
   })
+
+  createEffect(
+    on(rootID, (root) => {
+      if (!root) return
+      const session = props.context.data.session
+      void loadRoomFamily(
+        {
+          list: () => session.list(),
+          get: (id) => session.get(id),
+          sync: (id, options) => session.sync(id, options),
+          messageSync: (id) => session.message.sync(id),
+          messageMore: (id) => session.message.more(id),
+          messageLoadMore: (id) => session.message.loadMore(id),
+        },
+        root,
+        false,
+      )
+    }),
+  )
 
   return (
     <Show when={team().models.length > 0}>

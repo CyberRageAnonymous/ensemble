@@ -1,4 +1,4 @@
-import { createMemo, For, Show } from "solid-js"
+import { createEffect, createMemo, For, on, Show } from "solid-js"
 import { RGBA, TextAttributes, type ScrollBoxRenderable } from "@opentui/core"
 import { useKeyboard } from "@opentui/solid"
 import { useData } from "../context/data"
@@ -9,7 +9,7 @@ import { getScrollAcceleration } from "../util/scroll"
 import { Locale } from "../util/locale"
 import { DIALOG_INSET, DialogBleed, DialogFooter, DialogHeader, DialogLayout } from "../ui/dialog"
 import { SplitBorder } from "../ui/border"
-import { collectRoomEntries, roomAccent, sessionRoot } from "../util/chatroom"
+import { collectRoomEntries, loadRoomFamily, roomAccent, sessionRoot } from "../util/chatroom"
 import { useEnsembleTeam } from "../ensemble-team"
 
 export function DialogChatRoom(props: { sessionID: string }) {
@@ -33,6 +33,24 @@ export function DialogChatRoom(props: { sessionID: string }) {
       rootID: root,
     })
   })
+
+  createEffect(
+    on(rootID, (root) => {
+      if (!root) return
+      void loadRoomFamily(
+        {
+          list: () => data.session.list(),
+          get: (id) => data.session.get(id),
+          sync: (id, options) => data.session.sync(id, options),
+          messageSync: (id) => data.session.message.sync(id),
+          messageMore: (id) => data.session.message.more(id),
+          messageLoadMore: (id) => data.session.message.loadMore(id),
+        },
+        root,
+        true,
+      )
+    }),
+  )
 
   useKeyboard((event) => {
     if (!scroll) return
