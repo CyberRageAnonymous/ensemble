@@ -4,9 +4,11 @@ import { RGBA } from "@opentui/core"
 import { useEnsembleTeam } from "../../ensemble-team"
 import { collectRoomEntries, loadRoomFamily, roomAccent, roomSnippet, sessionRoot } from "../../util/chatroom"
 import { DialogChatRoom } from "../../component/dialog-chatroom"
+import { useData } from "../../context/data"
 
 export function SidebarChatRoom(props: { context: Plugin.Context; sessionID: string }) {
   const theme = props.context.theme
+  const data = useData()
   const team = useEnsembleTeam()
   const session = createMemo(() => props.context.data.session.get(props.sessionID))
   const rootID = createMemo(() => {
@@ -28,7 +30,7 @@ export function SidebarChatRoom(props: { context: Plugin.Context; sessionID: str
   createEffect(
     on(rootID, (root) => {
       if (!root) return
-      const session = props.context.data.session
+      const session = data.session
       void loadRoomFamily(
         {
           list: () => session.list(),
