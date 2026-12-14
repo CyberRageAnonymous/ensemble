@@ -33,7 +33,7 @@ export function SidebarChatRoom(props: { context: Plugin.Context; sessionID: str
         {
           list: () => session.list(),
           get: (id) => session.get(id),
-          sync: (id, options) => session.sync(id, options),
+          sync: (id) => session.sync(id),
           messageSync: (id) => session.message.sync(id),
           messageMore: (id) => session.message.more(id),
           messageLoadMore: (id) => session.message.loadMore(id),
