@@ -22,13 +22,15 @@ import { useClipboard } from "../context/clipboard"
 import { useConfig, useNewDesigns } from "../config"
 import { copy, copyOnSelectRelease } from "../util/selection"
 
-export type DialogSize = "medium" | "large" | "xlarge"
+export type DialogSize = "medium" | "large" | "xlarge" | "full"
 
 export const DIALOG_INSET = 3
 // List rows reserve a 1-cell gutter for the ▌ bar / ● marker.
 export const DIALOG_LIST_INSET = DIALOG_INSET + 1
 
 export function dialogWidth(size: DialogSize) {
+  // Full dialogs fill the terminal, so callers clamping with the viewport get its width.
+  if (size === "full") return Number.POSITIVE_INFINITY
   if (size === "xlarge") return 116
   if (size === "large") return 88
   return 60
@@ -44,6 +46,7 @@ export function Dialog(
   const dimensions = useTerminalDimensions()
   const theme = useTheme().surface("dialog")
   const renderer = useRenderer()
+  const full = () => (props.size ?? "medium") === "full"
 
   let dismiss = false
   return (
@@ -65,7 +68,7 @@ export function Dialog(
         justifyContent={props.centered ? "center" : undefined}
         position="absolute"
         zIndex={3000}
-        paddingTop={props.centered ? 0 : dimensions().height / 4}
+        paddingTop={full() || props.centered ? 0 : dimensions().height / 4}
         left={0}
         top={0}
         backgroundColor={RGBA.fromInts(8, 5, 18, 170)}
@@ -78,12 +81,13 @@ export function Dialog(
             dismiss = false
             e.stopPropagation()
           }}
-          width={dialogWidth(props.size ?? "medium")}
-          maxWidth={dimensions().width - 2}
+          width={full() ? dimensions().width : dialogWidth(props.size ?? "medium")}
+          height={full() ? dimensions().height : undefined}
+          maxWidth={full() ? undefined : dimensions().width - 2}
           backgroundColor={theme.background.base}
           border={["top", "bottom", "left", "right"]}
           borderColor={theme.border.base}
-          paddingTop={1}
+          paddingTop={full() ? 0 : 1}
         >
           {props.children}
         </box>
@@ -500,7 +504,7 @@ function init() {
     get key() {
       return store.stack.at(-1)?.key
     },
-    setSize(size: "medium" | "large" | "xlarge") {
+    setSize(size: DialogSize) {
       setStore("size", size)
     },
     setCentered(centered: boolean) {

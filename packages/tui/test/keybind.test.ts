@@ -8,6 +8,10 @@ test("binds agent cycling only to shift+tab by default", () => {
   expect(TuiKeybind.Definitions["agent.cycle.reverse"].default).toBe("none")
 })
 
+test("binds mission control to a free leader key", () => {
+  expect(TuiKeybind.Definitions["ensemble.mission"].default).toBe("<leader>d")
+})
+
 test("treats none inside a keybind array as disabled", () => {
   expect(
     resolve({ keybinds: { "session.sidebar.toggle": ["none"] } }, { terminalSuspend: true }).keybinds.get(

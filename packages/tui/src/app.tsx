@@ -67,6 +67,7 @@ import { LocalProvider, useLocal } from "./context/local"
 import { PermissionProvider } from "./context/permission"
 import { DialogModel, openAfterSignIn } from "./component/dialog-model"
 import { DialogEnsemble } from "./component/dialog-ensemble"
+import { DialogMissionControl } from "./component/dialog-mission-control"
 import { setEnsembleChatroom } from "@opencode/util/ensemble-state"
 import { updateEnsembleTeam, useEnsembleTeam } from "./ensemble-team"
 import { useConnected } from "./component/use-connected"
@@ -165,6 +166,7 @@ const appBindingCommands = [
   "agent.list",
   "mcp.list",
   "usage.show",
+  "ensemble.mission",
   "agent.cycle",
   "agent.cycle.reverse",
   "variant.cycle",
@@ -961,6 +963,17 @@ function App() {
           const next = useEnsembleTeam()().chatroom === false
           updateEnsembleTeam(setEnsembleChatroom(useEnsembleTeam()(), next))
           toast.show({ message: `Ensemble chat room ${next ? "on" : "off"}`, variant: "info" })
+        },
+      },
+      {
+        name: "ensemble.mission",
+        title: "Mission control",
+        suggested: true,
+        category: "Agent",
+        slash: { name: "mission", aliases: ["dashboard", "control"] },
+        run: () => {
+          const sessionID = route.data.type === "session" ? route.data.sessionID : undefined
+          dialog.replace(() => <DialogMissionControl sessionID={sessionID} />, undefined, { size: "full" })
         },
       },
       {
