@@ -4,7 +4,7 @@ import { ToolFailure } from "@opencode/ai/effect"
 import type { Context } from "@opencode/plugin/effect/plugin"
 import type { SessionHooks } from "@opencode/plugin/effect/session"
 import { MAX_ENSEMBLE_SUBAGENTS, readEnsembleState } from "@opencode/util/ensemble-state"
-import { Effect, Predicate, Schema, Semaphore } from "effect"
+import { Effect, Option, Predicate, Schema, Semaphore } from "effect"
 import { Agent } from "../../agent.js"
 import { Config } from "../../config.js"
 import { Job } from "../../job.js"
@@ -37,7 +37,7 @@ export const Input = Schema.Struct({
   prompt: Schema.String.annotate({ description: "The task for the subagent to perform" }),
   model: Schema.optionalKey(Schema.String).annotate({
     description:
-      'NEVER set this unless the user explicitly asks for a particular model or variant. It must be a chat model; image and decision models can\'t run subagents. The value is written as "providerID/modelID", or "providerID/modelID#variant" to include a variant. Do not guess the ID: look the model up with the models tool, filtering to your own provider first. Exception: in ensemble mode (the user selected up to five models with /ensemble), set it freely to one of the selected ensemble models to run that piece on that model.',
+      'NEVER set this unless the user explicitly asks for a particular model or variant. It must be a chat model; image and decision models can\'t run subagents. The value is written as "providerID/modelID", or "providerID/modelID#variant" to include a variant. Do not guess the ID; look the model up with the models tool, filtering to your own provider first. Exception: in ensemble mode (the user selected up to five models with /ensemble), the leader must proactively delegate work and set this to the selected model best matched to each piece\'s difficulty: harder work to stronger teammates, simpler work to lighter or faster ones, choosing only from the selected models.',
   }),
   sessionID: Schema.optionalKey(SessionSchema.ID).annotate({
     description: "Send a follow-up to an existing subagent, running or finished. Omit to start a new one.",
@@ -236,6 +236,8 @@ export const Plugin = {
       Effect.gen(function* () {
         const tool = event.tools[name]
         if (!tool) return
+        const session = yield* sessions.get(event.sessionID).pipe(Effect.option)
+        const root = Option.isSome(session) && session.value.parentID === undefined
         const selected = yield* agents.resolve(event.agent)
         if (!selected) return
         const available = (yield* agents.list())
@@ -256,15 +258,23 @@ export const Plugin = {
               `- ${agent.id}: ${agent.description ?? "This subagent should only be called when explicitly requested."}`,
           ),
         ].join("\n")
+        // Only the root session leads the ensemble; its children delegate nothing further.
+        if (!root) return
         const ensemble = readEnsembleState()
         if (ensemble.models.length > 0) {
           const leader = ensemble.leader ?? ensemble.models[0]
+          const catalog = yield* models.available()
           tool.description = [
             tool.description,
             "",
             `Ensemble mode is on. The user selected these models to work together (up to five, repeats allowed):`,
-            ...ensemble.models.map((ref) => `- ${ref}${ref === leader ? " (leader)" : ""}`),
-            `You are the leader (${leader}): split the work into scoped pieces and delegate each piece with subagent, passing model="<providerID/modelID>" to run it on a selected worker model. In ensemble mode you may set the model parameter freely, choosing only from the list above. At most ${MAX_ENSEMBLE_SUBAGENTS} subagents may run at once, and subagents cannot spawn subagents of their own. Review every result, fix gaps yourself, and own the final answer.`,
+            ...ensemble.models.map((ref) => {
+              const model = catalog.find((item) => `${item.providerID}/${item.id}` === ref)
+              const name = model && model.name !== model.id ? ` — ${model.name}` : ""
+              return `- ${ref}${ref === leader ? " (leader — you)" : " (teammate)"}${name}`
+            }),
+            `You are the leader (${leader}). Your standing job on every request is to orchestrate the team and split the work; do not wait for the user to tell you to use your teammates or to ask for help. For anything beyond a trivial reply, first break the task into clear, independent pieces and delegate them with subagent, passing model="<providerID/modelID>" from the list above. Do not do a multi-step task alone while teammates are available.`,
+            `Match each piece to teammate capability: route the hard work (design, tricky debugging, complex implementation, deep review) to the strongest teammate models, and simpler or mechanical work (searching, boilerplate, repetitive edits, docs, running checks) to the lighter or faster models. Judge capability from what you know about the selected model families; if teammates are comparable, split the load across them. In ensemble mode you may set the model parameter freely, choosing only from the list above. At most ${MAX_ENSEMBLE_SUBAGENTS} subagents may run at once, and subagents cannot spawn subagents of their own. Review every result, fix gaps yourself, and own the final answer.`,
             ...(ensemble.chatroom === false
               ? []
               : [
