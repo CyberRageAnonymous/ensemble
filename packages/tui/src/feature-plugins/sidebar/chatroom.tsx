@@ -30,15 +30,14 @@ export function SidebarChatRoom(props: { context: Plugin.Context; sessionID: str
   createEffect(
     on(rootID, (root) => {
       if (!root) return
-      const session = data.session
       void loadRoomFamily(
         {
-          list: () => session.list(),
-          get: (id) => session.get(id),
-          sync: (id) => session.sync(id),
-          messageSync: (id) => session.message.sync(id),
-          messageMore: (id) => session.message.more(id),
-          messageLoadMore: (id) => session.message.loadMore(id),
+          list: () => data.session.list(),
+          get: (id) => data.session.get(id),
+          sync: (id, options) => data.session.sync(id, options),
+          messageSync: (id) => data.session.message.sync(id),
+          messageMore: (id) => data.session.message.more(id),
+          messageLoadMore: (id) => data.session.message.loadMore(id),
         },
         root,
         false,

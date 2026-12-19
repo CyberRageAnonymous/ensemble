@@ -2,7 +2,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js"
 import { contextUsage } from "../../util/session"
 import { useEnsembleTeam } from "../../ensemble-team"
-import { collectRoomEntries } from "../../util/chatroom"
+import { collectRoomEntries, sessionRoot } from "../../util/chatroom"
 import { Spinner } from "../../component/spinner"
 
 const money = new Intl.NumberFormat("en-US", {
@@ -22,15 +22,7 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
 
   const team = useEnsembleTeam()
   const teamModels = createMemo(() => [...new Set(team().models)])
-  const rootOf = (id: string) => {
-    let info = props.context.data.session.get(id)
-    const seen = new Set<string>()
-    while (info?.parentID && !seen.has(info.id)) {
-      seen.add(info.id)
-      info = props.context.data.session.get(info.parentID)
-    }
-    return info?.id
-  }
+  const rootOf = (id: string) => sessionRoot((sessionID) => props.context.data.session.get(sessionID), id)
   const runningModels = createMemo(() => {
     const current = session()
     const counts = new Map<string, number>()
@@ -76,32 +68,32 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
         <text fg={theme.text.muted}>
           <b>CONTEXT</b>
         </text>
-      <Show when={state() || cost() > 0}>
-        <Show when={state()}>
-          {(value) => (
-            <>
-              <text fg={theme.text.muted}>{value().tokens.toLocaleString()} tokens</text>
-              <Show when={value().percent !== undefined}>
-                <text fg={theme.text.muted}>{value().percent}% used</text>
-              </Show>
-            </>
-          )}
-        </Show>
-        <Show when={cost() > 0}>
-          <text fg={theme.text.muted}>{money.format(cost())} spent</text>
-        </Show>
-      </Show>
-      <Show when={teamModels().length > 0}>
-        <box flexDirection="row" gap={1}>
-          <Show when={roomSpin()}>
-            <Spinner />
+        <Show when={state() || cost() > 0}>
+          <Show when={state()}>
+            {(value) => (
+              <>
+                <text fg={theme.text.muted}>{value().tokens.toLocaleString()} tokens</text>
+                <Show when={value().percent !== undefined}>
+                  <text fg={theme.text.muted}>{value().percent}% used</text>
+                </Show>
+              </>
+            )}
           </Show>
-          <text fg={theme.text.muted}>Chat room: {team().chatroom === false ? "off" : "on"}</text>
-        </box>
-        <text fg={theme.text.muted}>
-          Models: {activeModels()}/{teamModels().length} running
-        </text>
-      </Show>
+          <Show when={cost() > 0}>
+            <text fg={theme.text.muted}>{money.format(cost())} spent</text>
+          </Show>
+        </Show>
+        <Show when={teamModels().length > 0}>
+          <box flexDirection="row" gap={1}>
+            <Show when={roomSpin()}>
+              <Spinner />
+            </Show>
+            <text fg={theme.text.muted}>Chat room: {team().chatroom === false ? "off" : "on"}</text>
+          </box>
+          <text fg={theme.text.muted}>
+            Models: {activeModels()}/{teamModels().length} running
+          </text>
+        </Show>
       </box>
     </Show>
   )
