@@ -167,6 +167,7 @@ export const Definitions = {
   "model.dialog.favorite": keybind("ctrl+f", "Toggle model favorite status"),
   "ensemble.dialog.leader": keybind("ctrl+g", "Mark ensemble leader in the ensemble dialog"),
   "ensemble.dialog.remove": keybind("ctrl+d", "Remove one ensemble slot in the ensemble dialog"),
+  "ensemble.dialog.clear": keybind("alt+x", "Remove all ensemble slots in the ensemble dialog"),
   "ensemble.dialog.chatroom": keybind("ctrl+r", "Toggle the ensemble chat room in the ensemble dialog"),
   "ensemble.mission": keybind("<leader>d", "Open mission control"),
   "model.dialog.usage": keybind("ctrl+u", "Open usage limits from model dialog"),

@@ -131,6 +131,12 @@ export function removeEnsembleModel(state: EnsembleState, ref: string): Ensemble
   return leader === undefined ? { ...state, models, leader: undefined } : { ...state, models, leader }
 }
 
+/** remove every slot and clear the leader, keeping chat room, pentest and engagement settings */
+export function clearEnsembleModels(state: EnsembleState): EnsembleState {
+  const { models: _models, leader: _leader, ...rest } = state
+  return { ...rest, models: [] }
+}
+
 export function markEnsembleLeader(state: EnsembleState, ref: string): EnsembleState {
   if (!state.models.includes(ref)) {
     if (state.models.length >= MAX_ENSEMBLE_MODELS) return state

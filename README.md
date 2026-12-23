@@ -31,7 +31,7 @@ ensemble run "fix the tests" --model openai/gpt-5
 
 - `ensemble` with no arguments opens the full-screen terminal UI.
 - `/connect` adds a provider with your API key (verified, then stored locally). `/models` (or the model dialog) switches the active model.
-- `/ensemble` picks your team: up to five models, the same model may take several slots. Mark one leader with `ctrl+g`; that model becomes the session model and leads the team.
+- `/ensemble` picks your team: up to five models, the same model may take several slots. Mark one leader with `ctrl+g`; that model becomes the session model and leads the team. `ctrl+d` removes one slot and `alt+x` (لغو همه / remove all) clears every slot.
 - `/room` toggles the ensemble chat room, where agents coordinate.
 - `/mission` (aliases `/dashboard`, `/control`) opens Mission Control full screen for the current session family.
 - `/pentest` toggles authorized pentest mode on/off and persists it to ensemble state.

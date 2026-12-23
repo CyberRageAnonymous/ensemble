@@ -2,6 +2,7 @@ import { createMemo, createSignal } from "solid-js"
 import {
   MAX_ENSEMBLE_MODELS,
   addEnsembleModel,
+  clearEnsembleModels,
   markEnsembleLeader,
   removeEnsembleModel,
   ensembleStateFile,
@@ -84,6 +85,13 @@ export function DialogEnsemble() {
             if (!value) return
             apply(removeEnsembleModel(team(), modelPreferenceKey(value)))
           },
+        },
+        {
+          command: "ensemble.dialog.clear",
+          title: "لغو همه",
+          selection: "none",
+          disabled: () => team().models.length === 0,
+          onTrigger: () => apply(clearEnsembleModels(team())),
         },
         {
           command: "ensemble.dialog.leader",

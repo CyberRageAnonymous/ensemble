@@ -5,6 +5,7 @@ import { join } from "node:path"
 import {
   MAX_ENSEMBLE_MODELS,
   addEnsembleModel,
+  clearEnsembleModels,
   markEnsembleLeader,
   readEnsembleState,
   removeEnsembleModel,
@@ -67,6 +68,30 @@ test("leader survives duplicate removal but clears with its last slot", () => {
   state = removeEnsembleModel(state, "openai/gpt-5")
   expect(state.leader).toBeUndefined()
   expect(state.models).toEqual(["anthropic/claude-sonnet-4"])
+})
+
+test("clear all removes every slot and the leader while keeping the rest of the state", () => {
+  const cleared = clearEnsembleModels({
+    models: ["a/1", "a/1", "b/2"],
+    leader: "b/2",
+    chatroom: false,
+    pentest: true,
+    scope: "app.example.com",
+    authorization: "SOW-1",
+    evidence: "evidence/",
+    report: "report.md",
+  })
+  expect(cleared).toEqual({
+    models: [],
+    chatroom: false,
+    pentest: true,
+    scope: "app.example.com",
+    authorization: "SOW-1",
+    evidence: "evidence/",
+    report: "report.md",
+  })
+  expect("leader" in cleared).toBe(false)
+  expect(clearEnsembleModels({ models: [], chatroom: true })).toEqual({ models: [], chatroom: true })
 })
 
 test("chatroom defaults on, persists off, and survives team edits", () => {
