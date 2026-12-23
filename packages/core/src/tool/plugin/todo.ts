@@ -14,6 +14,21 @@ export const Info = Schema.Struct({
   status: Schema.Literals(["pending", "in_progress", "completed", "cancelled"]).annotate({
     description: "Current status of the task: pending, in_progress, completed, cancelled",
   }),
+  id: Schema.optionalKey(Schema.String).annotate({
+    description: "Stable task id used by dependency references; defaults to task-1, task-2, ...",
+  }),
+  dependsOn: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description: "Ids (or exact task content) of tasks that must complete before this task can start",
+  }),
+  model: Schema.optionalKey(Schema.String).annotate({
+    description: "Responsible model in providerID/modelID form",
+  }),
+  owner: Schema.optionalKey(Schema.String).annotate({
+    description: "Responsible owner, agent, or worker name",
+  }),
+  estimate: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number])).annotate({
+    description: "Estimated effort, such as 30m, 1h 30m, or minutes as a number",
+  }),
 })
 export type Info = typeof Info.Type
 

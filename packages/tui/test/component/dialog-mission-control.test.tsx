@@ -3,9 +3,11 @@ import { expect, test } from "bun:test"
 import type { SessionInfo, SessionMessageInfo } from "@opencode/client"
 import { DialogMissionControl } from "../../src/component/dialog-mission-control"
 import { updateEnsembleTeam, useEnsembleTeam } from "../../src/ensemble-team"
+import { ensembleStateFile } from "@opencode/util/ensemble-state"
 import { model, renderLocal, session } from "../fixture/local"
 import { createAppFixture } from "../fixture/app"
 import { directory, json } from "../fixture/tui-client"
+import { tmpdir } from "../fixture/fixture"
 
 test("mission control shows live workers, plan, budget and room stream full screen", async () => {
   const now = Date.now()
@@ -40,9 +42,17 @@ test("mission control shows live workers, plan, budget and room stream full scre
             status: "completed",
             input: {
               todos: [
-                { content: "Fix logo", status: "completed" },
-                { content: "Ship mission control", status: "in_progress" },
-                { content: "Release", status: "pending" },
+                { id: "logo", content: "Fix logo", status: "completed", owner: "Build", estimate: "10m" },
+                {
+                  id: "mission",
+                  content: "Ship mission control",
+                  status: "in_progress",
+                  dependsOn: ["logo"],
+                  model: "provider/first",
+                  owner: "TUI",
+                  estimate: "1h",
+                },
+                { id: "release", content: "Release", status: "pending", dependsOn: ["mission"], estimate: "15m" },
               ],
             },
             content: [{ type: "text", text: "Plan updated" }],
@@ -92,9 +102,23 @@ test("mission control shows live workers, plan, budget and room stream full scre
       },
     ],
   }
+  await using state = await tmpdir()
+  const stateFile = ensembleStateFile(state.path)
   const team = useEnsembleTeam()
   const previousTeam = team()
-  updateEnsembleTeam({ models: ["provider/first"], leader: "provider/first", chatroom: true })
+  updateEnsembleTeam(
+    {
+      models: ["provider/first"],
+      leader: "provider/first",
+      chatroom: true,
+      pentest: true,
+      scope: "app.example.com",
+      authorization: "ACME-2026-0412",
+      evidence: "evidence/acme",
+      report: "reports/acme.md",
+    },
+    stateFile,
+  )
   try {
     await using setup = await renderLocal({
       width: 120,
@@ -141,7 +165,10 @@ test("mission control shows live workers, plan, budget and room stream full scre
     expect(lines[31]).not.toContain("Mission control")
 
     expect(frame).toContain("2 sessions · 1 running")
-    expect(frame).toContain("Ensemble: 1 model · leader provider/first · chat room on")
+    expect(frame).toContain("Ensemble: 1 model · leader provider/first · chat room on · pentest on")
+    expect(frame).toContain(
+      "Scope: app.example.com · Authorization: ACME-2026-0412 · Evidence: evidence/acme · Report: reports/acme.md",
+    )
     expect(frame).toContain("● running")
     expect(frame).toContain("○ idle")
     expect(frame).toContain("leader · Build: Ship mission control")
@@ -150,9 +177,11 @@ test("mission control shows live workers, plan, budget and room stream full scre
     expect(frame).toMatch(/2m \d+s/)
     expect(frame).toContain("20.0s")
     expect(frame).toContain("1/3 done")
-    expect(frame).toContain("[✓] Fix logo")
-    expect(frame).toContain("[•] Ship mission control")
-    expect(frame).toContain("[ ] Release")
+    expect(frame).toContain("DAG 2 deps · critical path: Fix logo → Ship mission control → Release")
+    expect(frame).toContain("ETA 1h 15m")
+    expect(frame).toContain("[✓] Fix logo · owner Build · est 10m")
+    expect(frame).toContain("[•] Ship mission control · after logo · model provider/first · owner TUI · est 1h")
+    expect(frame).toContain("[ ] Release · after mission · est 15m")
     expect(frame).toContain("$2 spent")
     expect(frame).toContain("1.8K tokens · 2 sessions")
     expect(frame).toContain("Go: 5-hour 10% · Weekly 20% · Monthly 30%")
@@ -160,7 +189,7 @@ test("mission control shows live workers, plan, budget and room stream full scre
     expect(frame).toContain("Scout ·")
     expect(frame).toContain("Found the bug in the parser")
   } finally {
-    updateEnsembleTeam(previousTeam)
+    updateEnsembleTeam(previousTeam, stateFile)
   }
 })
 

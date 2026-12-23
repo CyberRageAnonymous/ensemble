@@ -8,10 +8,11 @@ export function useEnsembleTeam() {
   return team
 }
 
-export function updateEnsembleTeam(next: EnsembleState) {
+export function updateEnsembleTeam(next: EnsembleState, file?: string) {
   setTeam(next)
   try {
-    writeEnsembleState(next)
+    if (file) writeEnsembleState(next, file)
+    else writeEnsembleState(next)
   } catch {
     // the in-memory team still applies to this session; the file will catch up on the next change
   }

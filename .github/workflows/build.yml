@@ -34,7 +34,7 @@ jobs:
         env:
           OPENCODE_CHANNEL: ${{ steps.ver.outputs.channel }}
           OPENCODE_VERSION: ${{ steps.ver.outputs.version }}
-        run: bun run script/build.ts --single --baseline
+        run: bun run script/build.ts --single --baseline --skip-web-ui
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:

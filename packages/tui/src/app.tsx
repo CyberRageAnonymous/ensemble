@@ -68,7 +68,7 @@ import { PermissionProvider } from "./context/permission"
 import { DialogModel, openAfterSignIn } from "./component/dialog-model"
 import { DialogEnsemble } from "./component/dialog-ensemble"
 import { DialogMissionControl } from "./component/dialog-mission-control"
-import { setEnsembleChatroom } from "@opencode/util/ensemble-state"
+import { ensembleStateFile, setEnsembleChatroom, setEnsemblePentest } from "@opencode/util/ensemble-state"
 import { updateEnsembleTeam, useEnsembleTeam } from "./ensemble-team"
 import { useConnected } from "./component/use-connected"
 import { DialogMcp } from "./component/dialog-mcp"
@@ -198,6 +198,7 @@ export type TuiInput = {
   app: TuiApp
   server: {
     endpoint: Endpoint
+    storageKey?: string
     local?: boolean
     service?: {
       reconnect: (signal: AbortSignal) => Promise<Endpoint>
@@ -362,7 +363,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                           worktree: global.data + "/worktree",
                         }}
                       >
-                        <StorageProvider>
+                        <StorageProvider serverKey={input.server.storageKey}>
                           <TuiLifecycleProvider
                             value={{
                               add(finalizer) {
@@ -406,16 +407,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                     >
                                       <Keymap.Provider>
                                         <ToastProvider>
-                                          <RouteProvider
-                                            initialRoute={
-                                              input.args.continue
-                                                ? {
-                                                    type: "session",
-                                                    sessionID: "dummy",
-                                                  }
-                                                : undefined
-                                            }
-                                          >
+                                          <RouteProvider>
                                             <ClientProvider
                                               api={api}
                                               url={input.server.endpoint.url}
@@ -616,8 +608,7 @@ function App() {
     }
   })
 
-  const copyOnSelectEnabled = () =>
-    (config.data.terminal?.copy ?? (process.platform === "win32" ? "manual" : "select")) === "select"
+  const copyOnSelectEnabled = () => ["select", "both"].includes(Config.copyMode(config.data))
 
   // Selection copy/dismiss must precede both app bindings and the terminal pane's raw key forwarding.
   const offSelectionKeys = keymap.intercept(
@@ -642,11 +633,36 @@ function App() {
 
     renderer.clearSelection()
   }
+  const args = useArgs()
+  // Explicit --session (existing or new) takes precedence over --continue.
+  const shouldContinue = Boolean(args.continue && !args.sessionID && !args.newSessionID)
+  const startupText = args.sessionID || shouldContinue ? args.takePrompt() : undefined
+  const startupPrompt = startupText ? { text: startupText, files: [], agents: [], pasted: [] } : undefined
+  // Only --fork with --session, or --continue without an explicit --session, waits on the server before mounting.
+  const [resolving, setResolving] = createSignal(Boolean(args.sessionID ? args.fork : shouldContinue))
+  const finishStartup = (sessionID?: string) => {
+    batch(() => {
+      route.navigate(
+        sessionID
+          ? { type: "session", sessionID, prompt: startupPrompt }
+          : startupPrompt
+            ? { type: "home", prompt: startupPrompt }
+            : { type: "home" },
+      )
+      setResolving(false)
+    })
+  }
+  const failStartup = (error: unknown) => {
+    if (disposed) return
+    toast.error(error)
+    finishStartup()
+  }
   const terminalTitleEnabled = () => config.data.terminal?.title ?? true
   const pasteSummaryEnabled = () => config.data.prompt?.paste !== "full"
   const tabsVertical = () =>
     config.data.tabs.layout === "vertical" && sessionTabsFitVertically(dimensions().width, tabsResize.size())
-  const tabsAvailable = () => sessionTabs.enabled() && sessionTabs.tabs().length > 0 && route.data.type !== "plugin"
+  const tabsAvailable = () =>
+    !resolving() && sessionTabs.enabled() && sessionTabs.tabs().length > 0 && route.data.type !== "plugin"
   const fullscreenPanel = () =>
     route.data.type === "session" &&
     panels.current()?.sessionID === route.data.sessionID &&
@@ -694,21 +710,19 @@ function App() {
     }
   })
 
-  const args = useArgs()
-  const startupText = args.sessionID || args.continue ? args.takePrompt() : undefined
-  const startupPrompt = startupText ? { text: startupText, files: [], agents: [], pasted: [] } : undefined
   onMount(() => {
     batch(() => {
       if (args.agent) local.agent.set(args.agent)
       if (args.model) {
         const { providerID, modelID } = Model.parse(args.model)
-        if (!providerID || !modelID)
-          return toast.show({
+        if (!providerID || !modelID) {
+          toast.show({
             variant: "warning",
             message: `Invalid model format: ${args.model}`,
             duration: 3000,
           })
-        local.model.set({ providerID, modelID }, { recent: true })
+        }
+        if (providerID && modelID) local.model.set({ providerID, modelID }, { recent: true })
       }
       if (args.sessionID && !args.fork) {
         route.navigate({
@@ -722,7 +736,7 @@ function App() {
 
   let continued = false
   createEffect(() => {
-    if (continued || !args.continue) return
+    if (continued || !shouldContinue) return
     continued = true
     const location = data.location.default()
     void client.api.session
@@ -734,18 +748,25 @@ function App() {
         directory: location.directory,
       })
       .then((response) => {
+        if (disposed) return
         const match = response.data[0]?.id
-        if (!match) return
+        if (!match) {
+          finishStartup()
+          return
+        }
         if (!args.fork) {
-          route.navigate({ type: "session", sessionID: match, prompt: startupPrompt })
+          finishStartup(match)
           return
         }
         void client.api.session
           .fork({ sessionID: match })
-          .then((result) => route.navigate({ type: "session", sessionID: result.id, prompt: startupPrompt }))
-          .catch(toast.error)
+          .then((result) => {
+            if (disposed) return
+            finishStartup(result.id)
+          })
+          .catch(failStartup)
       })
-      .catch(toast.error)
+      .catch(failStartup)
   })
 
   // Handle --session with --fork once.
@@ -755,8 +776,11 @@ function App() {
     forked = true
     void client.api.session
       .fork({ sessionID: args.sessionID })
-      .then((result) => route.navigate({ type: "session", sessionID: result.id, prompt: startupPrompt }))
-      .catch(toast.error)
+      .then((result) => {
+        if (disposed) return
+        finishStartup(result.id)
+      })
+      .catch(failStartup)
   })
 
   // Opens the release highlights once after an update, but only into an idle home screen during startup.
@@ -961,8 +985,26 @@ function App() {
         slash: { name: "room" },
         run: () => {
           const next = useEnsembleTeam()().chatroom === false
-          updateEnsembleTeam(setEnsembleChatroom(useEnsembleTeam()(), next))
+          updateEnsembleTeam(setEnsembleChatroom(useEnsembleTeam()(), next), ensembleStateFile(paths.state))
           toast.show({ message: `Ensemble chat room ${next ? "on" : "off"}`, variant: "info" })
+        },
+      },
+      {
+        name: "ensemble.pentest",
+        title: "Toggle pentest mode (authorized engagements, host access)",
+        suggested: true,
+        category: "Agent",
+        slash: { name: "pentest" },
+        run: () => {
+          const current = useEnsembleTeam()()
+          const next = current.pentest !== true
+          updateEnsembleTeam(setEnsemblePentest(current, next), ensembleStateFile(paths.state))
+          toast.show({
+            message: next
+              ? "Pentest mode on · host shell/network access enabled for authorized targets"
+              : "Pentest mode off · normal workspace and permission restrictions restored",
+            variant: "info",
+          })
         },
       },
       {
@@ -1498,7 +1540,7 @@ function App() {
       onMouseUp={(event) => {
         const url = clickedLink(renderer, event)
         if (url) return void openUrl(url).catch(toast.error)
-        if (copyOnSelectEnabled()) Selection.copyOnSelectRelease(event, renderer, toast, clipboard)
+        Selection.copyOnSelectRelease(event, renderer, toast, clipboard, Config.copyMode(config.data))
       }}
     >
       <box
@@ -1514,7 +1556,7 @@ function App() {
           <SessionTabs orientation="vertical" width={tabsResize.size()} />
         </Show>
         <box flexGrow={1} minWidth={0} flexDirection="column">
-          <Show when={plugins.ready()}>
+          <Show when={plugins.ready() && !resolving()}>
             <box flexGrow={1} minHeight={0} flexDirection="column">
               <Show when={tabsVisible() && !tabsVertical()}>
                 <SessionTabs />
@@ -1553,7 +1595,10 @@ function App() {
         <DevToolsBar />
       </Show>
       <Show when={!startup.skipInitialLoading}>
-        <StartupLoading ready={plugins.ready} />
+        <StartupLoading
+          ready={() => plugins.ready() && !resolving()}
+          label={() => (plugins.ready() ? "Loading session…" : "Loading plugins…")}
+        />
       </Show>
       <Show when={showReconnecting()}>
         <Reconnecting managed={client.restart !== undefined} />

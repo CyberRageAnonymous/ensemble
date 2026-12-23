@@ -4,11 +4,13 @@ import {
   addEnsembleModel,
   markEnsembleLeader,
   removeEnsembleModel,
+  ensembleStateFile,
   setEnsembleChatroom,
   type EnsembleState,
 } from "@opencode/util/ensemble-state"
 import * as fuzzysort from "fuzzysort"
 import { useLocal } from "../context/local"
+import { useTuiPaths } from "../context/runtime"
 import { DialogSelect } from "../ui/dialog-select"
 import { useData } from "../context/data"
 import { useLocation } from "../context/location"
@@ -23,6 +25,7 @@ export function DialogEnsemble() {
   const location = useLocation()
   const [query, setQuery] = createSignal("")
   const team = useEnsembleTeam()
+  const paths = useTuiPaths()
 
   const providers = createMemo(
     () => new Map((data.location.provider.list(location.ref) ?? []).map((item) => [item.id, item])),
@@ -30,7 +33,7 @@ export function DialogEnsemble() {
   const models = createMemo(() => data.location.model.list(location.ref) ?? [])
 
   function apply(next: EnsembleState) {
-    updateEnsembleTeam(next)
+    updateEnsembleTeam(next, ensembleStateFile(paths.state))
   }
 
   const options = createMemo(() => {

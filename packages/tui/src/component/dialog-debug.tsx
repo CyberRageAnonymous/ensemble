@@ -9,6 +9,7 @@ import { useToast } from "../ui/toast"
 import { describeOS, describeTerminal } from "../util/system"
 import { useTuiApp } from "../context/runtime"
 import { useNewDesigns } from "../config"
+import { brand } from "../logo"
 
 export function DialogDebug() {
   const theme = useTheme()
@@ -26,6 +27,7 @@ export function DialogDebug() {
   const entries = createMemo(() => {
     const model = local.model.current()
     return [
+      { label: "Product", value: brand.lockup },
       { label: "Version", value: `${app.version} (${app.channel})` },
       { label: "Date", value: new Date().toISOString() },
       { label: "OS", value: describeOS() },

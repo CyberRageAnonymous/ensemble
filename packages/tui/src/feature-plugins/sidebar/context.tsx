@@ -15,6 +15,11 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
   const msg = createMemo(() => props.context.data.session.message.list(props.sessionID))
   const session = createMemo(() => props.context.data.session.get(props.sessionID))
   const cost = createMemo(() => props.context.data.session.cost(props.sessionID))
+  const subagentCost = createMemo(() => {
+    const info = session()
+    if (!info || info.parentID) return 0
+    return Math.max(0, cost() - (info.cost ?? 0))
+  })
 
   const state = createMemo(() =>
     contextUsage(msg(), props.context.data.location.model.list(session()?.location), session()?.revert?.messageID),
@@ -68,19 +73,25 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
         <text fg={theme.text.muted}>
           <b>CONTEXT</b>
         </text>
-        <Show when={state() || cost() > 0}>
-          <Show when={state()}>
-            {(value) => (
-              <>
-                <text fg={theme.text.muted}>{value().tokens.toLocaleString()} tokens</text>
-                <Show when={value().percent !== undefined}>
-                  <text fg={theme.text.muted}>{value().percent}% used</text>
-                </Show>
-              </>
-            )}
-          </Show>
-          <Show when={cost() > 0}>
-            <text fg={theme.text.muted}>{money.format(cost())} spent</text>
+        <Show when={state()}>
+          {(value) => (
+            <>
+              <text fg={theme.text.muted}>{value().tokens.toLocaleString()} tokens</text>
+              <Show when={value().percent !== undefined}>
+                <text fg={theme.text.muted}>{value().percent}% used</text>
+              </Show>
+              <Show when={value().cacheHitPercent !== undefined}>
+                <text fg={theme.text.muted}>
+                  {value().coldStart ? "cold start · 0% cached" : `${value().cacheHitPercent}% cached`}
+                </text>
+              </Show>
+            </>
+          )}
+        </Show>
+        <Show when={cost() > 0}>
+          <text fg={theme.text.muted}>{money.format(cost())} spent</text>
+          <Show when={subagentCost() > 0}>
+            <text fg={theme.text.muted}>{money.format(subagentCost())} subagents</text>
           </Show>
         </Show>
         <Show when={teamModels().length > 0}>

@@ -8,7 +8,13 @@ import {
   markEnsembleLeader,
   readEnsembleState,
   removeEnsembleModel,
+  setEnsembleAuthorization,
   setEnsembleChatroom,
+  setEnsembleEvidence,
+  setEnsemblePentest,
+  setEnsemblePentestContext,
+  setEnsembleReport,
+  setEnsembleScope,
   writeEnsembleState,
   type EnsembleState,
 } from "./ensemble-state.js"
@@ -88,6 +94,56 @@ test("written file keeps only valid refs and a valid leader", () => {
     const parsed = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>
     expect(parsed.models).toEqual(["a/b", "a/b", "c/d"])
     expect(parsed.leader).toBeUndefined()
+  } finally {
+    rmSync(join(file, ".."), { recursive: true, force: true })
+  }
+})
+
+test("pentest mode and engagement metadata round-trip without changing existing state shape", () => {
+  const file = scratch()
+  try {
+    writeEnsembleState({ models: ["a/b"] }, file)
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ models: ["a/b"], chatroom: true })
+    expect(readEnsembleState(file)).toEqual({ models: ["a/b"], chatroom: true })
+
+    let state: EnsembleState = { models: ["a/b"], leader: "a/b", chatroom: false }
+    state = setEnsemblePentest(state, true)
+    state = setEnsembleScope(state, "  app.example.com and staging.example.com  ")
+    state = setEnsembleAuthorization(state, "SOW-2026-42")
+    state = setEnsembleEvidence(state, "/tmp/engagement/evidence")
+    state = setEnsembleReport(state, "Markdown report with CVSS and reproduction steps")
+    expect(state).toMatchObject({
+      pentest: true,
+      scope: "app.example.com and staging.example.com",
+      authorization: "SOW-2026-42",
+      evidence: "/tmp/engagement/evidence",
+      report: "Markdown report with CVSS and reproduction steps",
+    })
+    writeEnsembleState(state, file)
+    expect(readEnsembleState(file)).toEqual({
+      models: ["a/b"],
+      leader: "a/b",
+      chatroom: false,
+      pentest: true,
+      scope: "app.example.com and staging.example.com",
+      authorization: "SOW-2026-42",
+      evidence: "/tmp/engagement/evidence",
+      report: "Markdown report with CVSS and reproduction steps",
+    })
+
+    state = setEnsemblePentestContext(state, { scope: "", evidence: "  " })
+    expect(state.scope).toBeUndefined()
+    expect(state.evidence).toBeUndefined()
+    expect(state.authorization).toBe("SOW-2026-42")
+    state = setEnsemblePentest(state, false)
+    expect(state.pentest).toBeUndefined()
+    expect("pentest" in state).toBe(false)
+    expect(state.scope).toBeUndefined()
+    writeEnsembleState(state, file)
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>
+    expect(parsed.pentest).toBeUndefined()
+    expect(parsed.authorization).toBe("SOW-2026-42")
+    expect(readEnsembleState(file).pentest).toBeUndefined()
   } finally {
     rmSync(join(file, ".."), { recursive: true, force: true })
   }

@@ -10,15 +10,57 @@ export type TodoStatus = "pending" | "in_progress" | "completed" | "cancelled"
 export type Todo = {
   content: string
   status: TodoStatus
+  id?: string
+  dependsOn?: string[]
+  model?: string
+  owner?: string
+  estimate?: string | number
 }
 
 const statuses = new Set<unknown>(["pending", "in_progress", "completed", "cancelled"])
+
+function text(value: unknown) {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined
+}
+
+function dependencies(value: unknown) {
+  if (Array.isArray(value)) {
+    const items = value.map(text).filter((item): item is string => item !== undefined)
+    return items.length > 0 ? items : undefined
+  }
+  if (typeof value === "string") {
+    const items = value
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean)
+    return items.length > 0 ? items : undefined
+  }
+  return undefined
+}
 
 export function parseTodos(value: unknown): Todo[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((item) => {
     if (!isRecord(item) || typeof item.content !== "string" || !item.content) return []
-    return [{ content: item.content, status: statuses.has(item.status) ? (item.status as TodoStatus) : "pending" }]
+    const id = text(item.id)
+    const dependsOn = dependencies(item.dependsOn)
+    const model = text(item.model)
+    const owner = text(item.owner)
+    const estimate =
+      typeof item.estimate === "number" && Number.isFinite(item.estimate)
+        ? item.estimate
+        : text(item.estimate)
+    return [
+      {
+        content: item.content,
+        status: statuses.has(item.status) ? (item.status as TodoStatus) : "pending",
+        ...(id === undefined ? {} : { id }),
+        ...(dependsOn === undefined ? {} : { dependsOn }),
+        ...(model === undefined ? {} : { model }),
+        ...(owner === undefined ? {} : { owner }),
+        ...(estimate === undefined ? {} : { estimate }),
+      },
+    ]
   })
 }
 

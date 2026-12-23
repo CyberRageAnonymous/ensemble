@@ -1,7 +1,9 @@
-Create and update a todo list for the current session. The user sees it as your working plan.
+Create and update a todo list for the current session. The user sees it as your working plan, dependency map, critical path and ETA.
 
 Use it proactively when a task has 3 or more distinct steps, or when the user gives several tasks or asks for a todo list. Skip it for a single simple task or a purely conversational request. When in doubt, use it.
 
 - Send the full list on every call; it replaces the previous one.
 - Mark items `in_progress` when you start them and `completed` as soon as they're actually done.
 - Only call it when the list changes.
+- For multi-step work, include optional `id`, `dependsOn`, `model`, `owner` and `estimate` fields so Mission Control can draw the dependency DAG, critical path and ETA. Dependencies may reference a task `id` or its exact `content`. Estimates accept values such as `30m`, `1h 30m`, or minutes as a number.
+- Keep the map acyclic: do not make tasks depend on themselves or on tasks that depend on them.

@@ -1,7 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@opencode/cli",
-  "version": "1.0.2",
+  "version": "1.0.3",
+  "description": "ensemble CLI — multi-model AI coding agent built on OpenCode",
   "type": "module",
   "license": "MIT",
   "bin": {
@@ -32,7 +33,7 @@
     "@effect/platform-node": "catalog:",
     "@opencode/client": "workspace:*",
     "@opencode/plugin": "workspace:*",
-    "@opencode/pty": "0.6.0",
+    "@opencode/pty": "0.6.1",
     "@opencode/schema": "workspace:*",
     "@opencode/server": "workspace:*",
     "@opencode/tui": "workspace:*",
@@ -84,7 +85,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/anomalyco/opencode.git",
+    "url": "git+https://github.com/CyberRageAnonymous/ensemble.git",
     "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/CyberRageAnonymous/ensemble",
+  "bugs": {
+    "url": "https://github.com/CyberRageAnonymous/ensemble/issues"
   }
 }

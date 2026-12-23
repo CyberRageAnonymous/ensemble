@@ -1,5 +1,6 @@
 import { RGBA, TextAttributes, type ScrollBoxRenderable } from "@opentui/core"
 import { useKeyboard } from "@opentui/solid"
+import { analyzePlan, formatEstimate } from "@opencode/util/plan-graph"
 import { withTimestampedFallback } from "@opencode/util/session-title-fallback"
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
 import { useConfig } from "../config"
@@ -122,6 +123,19 @@ export function DialogMissionControl(props: { sessionID?: string }) {
   })
   const todos = createMemo(() => sessionTodos(messages(), rootInfo()?.revert?.messageID))
   const doneTodos = createMemo(() => todos().filter((todo) => todo.status === "completed").length)
+  const plan = createMemo(() => analyzePlan(todos()))
+  const todoDetails = (index: number) => {
+    const node = plan().nodes[index]
+    if (!node) return ""
+    return [
+      node.dependsOn.length > 0 ? `after ${node.dependsOn.join(", ")}` : undefined,
+      node.model ? `model ${node.model}` : undefined,
+      node.owner ? `owner ${node.owner}` : undefined,
+      node.estimateMinutes === undefined ? undefined : `est ${formatEstimate(node.estimateMinutes)}`,
+    ]
+      .filter(Boolean)
+      .join(" · ")
+  }
 
   const roomEntries = createMemo(() => {
     const root = rootID()
@@ -202,8 +216,14 @@ export function DialogMissionControl(props: { sessionID?: string }) {
                   Ensemble: {teamModels().length > 0
                     ? `${teamModels().length} ${teamModels().length === 1 ? "model" : "models"}${leaderRef() ? ` · leader ${leaderRef()}` : ""}`
                     : "off"}{" "}
-                  · chat room {team().chatroom === false ? "off" : "on"}
+                  · chat room {team().chatroom === false ? "off" : "on"} · pentest {team().pentest === true ? "on" : "off"}
                 </text>
+                <Show when={team().pentest === true}>
+                  <text fg={theme.text.muted} wrapMode="none" truncate>
+                    Scope: {team().scope ?? "not set"} · Authorization: {team().authorization ?? "not set"} ·
+                    Evidence: {team().evidence ?? "not set"} · Report: {team().report ?? "not set"}
+                  </text>
+                </Show>
               </box>
 
               <box>
@@ -353,14 +373,23 @@ export function DialogMissionControl(props: { sessionID?: string }) {
                   </text>
                   <text fg={theme.text.muted}>
                     {doneTodos()}/{todos().length} done
+                    {todos().length > 0 ? ` · ETA ${plan().eta}` : ""}
                   </text>
                 </box>
                 <Show
                   when={todos().length > 0}
                   fallback={<text fg={theme.text.muted}>No plan yet</text>}
                 >
+                  <text fg={theme.text.muted} wrapMode="none" truncate>
+                    DAG {plan().edges.length} deps · critical path: {plan().criticalPathLabel}
+                  </text>
+                  <Show when={plan().cycles.length > 0}>
+                    <text fg={theme.text.feedback.error.base} wrapMode="none" truncate>
+                      Cycle detected: {plan().cycles.join(", ")}
+                    </text>
+                  </Show>
                   <For each={todos().slice(0, 8)}>
-                    {(todo) => (
+                    {(todo, index) => (
                       <box flexDirection="row" gap={1}>
                         <text
                           fg={
@@ -379,7 +408,7 @@ export function DialogMissionControl(props: { sessionID?: string }) {
                           wrapMode="none"
                         >
                           {Locale.truncateWidth(
-                            todo.content,
+                            todoDetails(index()) ? `${todo.content} · ${todoDetails(index())}` : todo.content,
                             Math.max(16, dimensions().width - 2 - DIALOG_INSET * 2 - 4),
                           )}
                         </text>

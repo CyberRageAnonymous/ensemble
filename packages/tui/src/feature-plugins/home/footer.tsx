@@ -3,11 +3,13 @@ import { createMemo, Match, Show, Switch } from "solid-js"
 import { useTerminalDimensions } from "../../util/terminal-dimensions"
 import { usePlugin } from "../../plugin/context"
 import { Slot } from "../../plugin/render"
+import { brand } from "../../logo"
 
 export function homeFooterVisibility(width: number) {
   return {
     mcpCommand: width >= 64,
     pluginCommand: width >= 80,
+    brand: width >= 64,
     version: width >= 64,
   }
 }
@@ -94,6 +96,11 @@ function View(props: { context: Plugin.Context }) {
         <Plugins context={props.context} />
         <Slot path="home.footer.status" />
         <box flexGrow={1} />
+        <Show when={visibility().brand}>
+          <box flexShrink={0}>
+            <text fg={props.context.theme.text.muted}>{brand.lockup}</text>
+          </box>
+        </Show>
         <Show when={visibility().version}>
           <box flexShrink={0}>
             <text fg={props.context.theme.text.muted}>{props.context.app.version}</text>

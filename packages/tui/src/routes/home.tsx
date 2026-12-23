@@ -1,6 +1,7 @@
 import { Prompt, type PromptRef } from "../component/prompt"
 import { createEffect, createMemo, createSignal, onMount, Show, untrack } from "solid-js"
 import { Logo } from "../component/logo"
+import { brand } from "../logo"
 import { useArgs } from "../context/args"
 import { useRouteData } from "../context/route"
 import { usePromptRef } from "../context/prompt"
@@ -102,6 +103,9 @@ export function Home() {
         </box>
         <box height={1} flexShrink={0}>
           <text fg={theme.text.muted}>every ai, working together</text>
+        </box>
+        <box height={1} flexShrink={0}>
+          <text fg={theme.text.muted}>{brand.lockup}</text>
         </box>
         <box height={1} flexShrink={0} />
         <UpdateNotification width={logoWidth()} />

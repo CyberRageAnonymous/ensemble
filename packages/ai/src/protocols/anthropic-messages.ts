@@ -30,7 +30,12 @@ import { classifyProviderFailure } from "../provider-error.js"
 import { effortUpdate, resolveEffortUpdates } from "../effort-updates.js"
 import { addsTools, toolsUpdate, type ToolUpdateEncoding } from "../tool-updates.js"
 import * as Cache from "./utils/cache.js"
-import { claudeVersion, supportsThinkingBlockBinding, THINKING_BINDING_BETA } from "./utils/claude-model.js"
+import {
+  claudeVersion,
+  supportsThinkingBlockBinding,
+  THINKING_BINDING_BETA,
+  THINKING_TITLES_BETA,
+} from "./utils/claude-model.js"
 import { Lifecycle } from "./utils/lifecycle.js"
 import { ToolStream } from "./utils/tool-stream.js"
 
@@ -225,7 +230,7 @@ const AnthropicThinkingBlockBinding = Schema.Struct({
 })
 
 const AnthropicThinkingFields = {
-  display: Schema.optional(knownString<"summarized" | "omitted">()),
+  display: Schema.optional(knownString<"summarized" | "omitted" | "titles" | "updates">()),
   block_binding: Schema.optional(AnthropicThinkingBlockBinding),
 }
 const AnthropicThinkingEnabled = Schema.Struct({
@@ -460,8 +465,8 @@ const invalid = ProviderShared.invalidRequest
 // =============================================================================
 // Anthropic accepts at most 4 explicit cache_control breakpoints per request,
 // across `tools`, `system`, and `messages`. Beyond the cap the API returns a
-// 400 — so the lowering layer counts emitted markers and silently drops any
-// that exceed it.
+// 400 — so the lowering layer counts emitted markers and drops (with a warning)
+// any that exceed it.
 const ANTHROPIC_BREAKPOINT_CAP = 4
 
 const cacheControl = (breakpoints: Cache.Breakpoints, cache: CacheHint | undefined) => {
@@ -517,11 +522,12 @@ const lowerToolChoice = (toolChoice: NonNullable<LLMRequest["toolChoice"]>) =>
 
 const scrubToolCallID = (id: string) => id.replace(/[^a-zA-Z0-9_-]/g, "_")
 
-const lowerToolCall = (part: ToolCallPart): AnthropicToolUseBlock => ({
+const lowerToolCall = (part: ToolCallPart, breakpoints: Cache.Breakpoints): AnthropicToolUseBlock => ({
   type: "tool_use",
   id: scrubToolCallID(part.id),
   name: part.name,
   input: part.input,
+  cache_control: cacheControl(breakpoints, part.cache),
 })
 
 const lowerServerToolCall = (part: ToolCallPart): AnthropicServerToolUseBlock => ({
@@ -847,7 +853,7 @@ const lowerMessages = Effect.fnUntraced(function* (request: LLMRequest, breakpoi
           continue
         }
         if (part.type === "tool-call") {
-          content.push(part.providerExecuted ? lowerServerToolCall(part) : lowerToolCall(part))
+          content.push(part.providerExecuted ? lowerServerToolCall(part) : lowerToolCall(part, breakpoints))
           continue
         }
         if (part.type === "tool-result" && part.providerExecuted) {
@@ -1010,6 +1016,7 @@ const mapFinishReason = (reason: string | null | undefined): FinishReason => {
   if (reason === "max_tokens" || reason === "model_context_window_exceeded") return "length"
   if (reason === "tool_use") return "tool-calls"
   if (reason === "refusal") return "content-filter"
+  if (reason === "schema_enforcement_failed") return "error"
   return "unknown"
 }
 
@@ -1471,6 +1478,18 @@ const step = (state: ParserState, event: AnthropicEvent) => {
   if (event.type === "message_delta") {
     const decoded = decodeAnthropicStreamDelta(event.delta)
     if (Option.isNone(decoded)) return invalidStreamEvent(event)
+    if (decoded.value.stop_reason === "schema_enforcement_failed") {
+      return Effect.fail(
+        new AIError({
+          reason: new AIError.Provider({
+            message: "Anthropic Messages stopped with schema_enforcement_failed",
+            body: ProviderShared.encodeJson(event),
+            code: "schema_enforcement_failed",
+            problem: "incomplete-stream",
+          }),
+        }),
+      )
+    }
     return Effect.succeed(onMessageDelta(state, { ...event, delta: decoded.value }))
   }
   if (event.type === "message_stop") return onMessageStop(state)
@@ -1486,11 +1505,14 @@ const step = (state: ParserState, event: AnthropicEvent) => {
  * and the streaming-event state machine shared by Anthropic-compatible and
  * Vertex-hosted Messages routes.
  */
+export const nativeKeys = Object.keys(Options.fields)
+
 export const protocol = Protocol.make({
   id: ADAPTER,
   body: {
     from: fromRequest,
   },
+  nativeKeys,
   stream: {
     event: Protocol.jsonEvent(AnthropicEvent),
     initial: (request) => ({
@@ -1561,12 +1583,17 @@ function requiredBetaHeaders(
   if (body.speed !== undefined) betas.push("fast-mode-2026-02-01")
 
   const thinking = body.thinking
-  if (thinking && !isThinkingOff(thinking) && thinking.block_binding) betas.push(THINKING_BINDING_BETA)
+  if (thinking && !isThinkingOff(thinking)) {
+    if (thinking.block_binding) betas.push(THINKING_BINDING_BETA)
+    if (thinking.display === "titles") betas.push(THINKING_TITLES_BETA)
+  }
   return betas
 }
 
 const path = (input: EndpointInput<AnthropicMessagesBody>) =>
   input.request.model.provider === "anthropic" ? `${PATH}?beta=true` : PATH
+
+const VERSION_HEADER = () => ({ "anthropic-version": "2023-06-01" })
 
 /** The Anthropic Messages API, which any host binds with its own base URL and auth. */
 export const api = Api.http({
@@ -1575,8 +1602,25 @@ export const api = Api.http({
   protocol,
   path,
   transport: transport<AnthropicMessagesBody>(),
-  headers: () => ({ "anthropic-version": "2023-06-01" }),
+  headers: VERSION_HEADER,
   capabilities: { cache: { explicit: true } },
 })
+
+/** Anthropic Messages over plain HTTP+SSE (without Anthropic's beta-header transport), for compatible hosts. */
+export const compatibleApi = <Body = AnthropicMessagesBody, Event = AnthropicEvent, State = ParserState>(
+  options: {
+    readonly protocol?: Protocol<Body, string, Event, State>
+    readonly headers?: (() => Record<string, string>) | undefined
+  } = {},
+) =>
+  Api.http({
+    name: "messages",
+    kind: "language",
+    protocol: (options.protocol ?? protocol) as Protocol<Body, string, Event, State>,
+    path: PATH,
+    framing,
+    headers: "headers" in options ? options.headers : VERSION_HEADER,
+    capabilities: { cache: { explicit: true } },
+  })
 
 export * as AnthropicMessages from "./anthropic-messages.js"
