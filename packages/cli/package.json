@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@opencode/cli",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "ensemble CLI — multi-model AI coding agent built on OpenCode",
   "type": "module",
   "license": "MIT",
