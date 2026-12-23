@@ -34,7 +34,12 @@ jobs:
         env:
           OPENCODE_CHANNEL: ${{ steps.ver.outputs.channel }}
           OPENCODE_VERSION: ${{ steps.ver.outputs.version }}
-        run: bun run script/build.ts --single --baseline --skip-web-ui
+        run: |
+          bun run script/build.ts --single --baseline --skip-web-ui
+          cp dist/cli-linux-x64-baseline/bin/ensemble /tmp/ensemble-linux-x64-baseline
+          bun run script/build.ts --single --skip-web-ui
+          mkdir -p dist/cli-linux-x64-baseline/bin
+          cp /tmp/ensemble-linux-x64-baseline dist/cli-linux-x64-baseline/bin/ensemble
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
