@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import fs from "node:fs"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect"
 import { AIError, StreamEvent } from "@opencode/ai/effect"
 import { ChatCompletions } from "@opencode/ai/apis"
@@ -38,6 +39,7 @@ import { PluginSupervisor } from "@opencode/core/plugin/supervisor"
 import { Permission } from "@opencode/core/permission"
 import { SubagentTool } from "@opencode/core/tool/plugin/subagent"
 import { Tool } from "@opencode/core/tool"
+import { ensembleStateFile, writeEnsembleState } from "@opencode/util/ensemble-state"
 import { tmpdirScoped } from "./fixture/tmpdir"
 import { tempGlobalLayer } from "./fixture/global"
 import { offlineModels } from "./fixture/models"
@@ -201,6 +203,7 @@ const withSubagent = (location: Location.Ref) =>
           model.variants = [{ id: Model.VariantID.make("fast") }]
         })
         editor.models.update(Provider.ID.make("test"), Model.ID.make("plain"), () => {})
+        editor.models.update(Provider.ID.make("test"), Model.ID.make("extra"), () => {})
         editor.models.update(Provider.ID.make("test"), Model.ID.make("painter"), (model) => {
           model.type = "image"
         })
@@ -885,6 +888,121 @@ describe("SubagentTool", () => {
             })
           }
         }),
+      ),
+    ),
+  )
+
+  it.live("enforces current ensemble membership for new subagents and follow-ups", () =>
+    tmpdirScoped().pipe(
+      Effect.flatMap((dir) =>
+        Effect.gen(function* () {
+          const location = Location.Ref.make({ directory: AbsolutePath.make(dir.path) })
+          const sessions = yield* Session.Service
+          const parent = yield* sessions.create({ location, model: parentModel })
+          yield* withSubagent(parent.location)
+          const locations = yield* LocationServiceMap.Service
+          const registry = yield* Tool.Service.pipe(Effect.provide(locations.get(parent.location)))
+          const file = ensembleStateFile()
+          yield* Effect.sync(() =>
+            writeEnsembleState({ models: ["test/plain", "test/override"], leader: "test/plain", chatroom: true }, file),
+          )
+          const call = (id: string, input: Record<string, unknown>) =>
+            executeTool(registry, {
+              sessionID: parent.id,
+              ...toolIdentity,
+              call: {
+                type: "tool-call" as const,
+                id,
+                name: SubagentTool.name,
+                input: { agent: "reviewer", description: "review", prompt: "review this", ...input },
+              },
+            })
+          const userTexts = (sessionID: Session.ID) =>
+            sessions
+              .inbox(sessionID)
+              .pipe(Effect.map((items) => items.flatMap((item) => (item.type === "user" ? [item.payload.text] : []))))
+
+          // A variant on a selected model still matches the variantless roster entry.
+          const spawned = yield* call("call-ensemble-spawn", { model: "test/override#fast", sessionID: "" })
+          expect(spawned).toMatchObject({
+            status: "completed",
+            metadata: { status: "running" },
+          })
+          const childID = outputSessionID(spawned.metadata)
+          expect((yield* sessions.get(childID)).model).toEqual(overrideModel)
+
+          yield* Effect.sync(() =>
+            writeEnsembleState({ models: ["test/plain", "test/extra"], leader: "test/plain", chatroom: true }, file),
+          )
+
+          const rejectedFollowUp = yield* call("call-ensemble-stale-followup", { sessionID: childID })
+          expect(rejectedFollowUp).toEqual({
+            status: "error",
+            error: {
+              type: "tool.execution",
+              message: `Subagent session ${childID} is using "test/override#fast", which is no longer in the current ensemble team. Pass model="providerID/modelID" with one of the current models (test/plain, test/extra) to switch it before continuing, or start a new subagent.`,
+            },
+          })
+          expect((yield* sessions.get(childID)).model).toEqual(overrideModel)
+          expect(yield* userTexts(childID)).toHaveLength(1)
+
+          const rejectedRemoved = yield* call("call-ensemble-removed-model", {
+            sessionID: childID,
+            model: "test/override#fast",
+          })
+          expect(rejectedRemoved).toEqual({
+            status: "error",
+            error: {
+              type: "tool.execution",
+              message:
+                'Model "test/override#fast" is not in the current ensemble team. Use one of the current models: test/plain, test/extra. The user changed the ensemble with /ensemble, so removed or replaced teammates cannot be used.',
+            },
+          })
+          expect(yield* userTexts(childID)).toHaveLength(1)
+
+          const switched = yield* call("call-ensemble-switch", { sessionID: childID, model: "test/extra" })
+          expect(switched).toMatchObject({
+            status: "completed",
+            metadata: { sessionID: childID, status: "running" },
+          })
+          expect((yield* sessions.get(childID)).model).toMatchObject({
+            id: Model.ID.make("extra"),
+            providerID: Provider.ID.make("test"),
+          })
+          expect(yield* userTexts(childID)).toHaveLength(2)
+
+          const rejectedNew = yield* call("call-ensemble-new-removed", {
+            agent: "fallback",
+            model: "test/override#fast",
+          })
+          expect(rejectedNew).toEqual({
+            status: "error",
+            error: {
+              type: "tool.execution",
+              message:
+                'Model "test/override#fast" is not in the current ensemble team. Use one of the current models: test/plain, test/extra. The user changed the ensemble with /ensemble, so removed or replaced teammates cannot be used.',
+            },
+          })
+          expect((yield* sessions.list({ parentID: parent.id })).data).toHaveLength(1)
+
+          // Omitted model must not inherit the parent's stale model; it falls back to the current leader.
+          const defaulted = yield* call("call-ensemble-default", { agent: "fallback" })
+          expect(defaulted).toMatchObject({ status: "completed", metadata: { status: "running" } })
+          const defaultedChild = yield* sessions.get(outputSessionID(defaulted.metadata))
+          expect(defaultedChild.model).toMatchObject({
+            providerID: Provider.ID.make("test"),
+            id: Model.ID.make("plain"),
+          })
+
+          // A stale agent-configured model also falls back instead of being spawned with it.
+          const reviewerDefault = yield* call("call-ensemble-agent-model", { agent: "reviewer" })
+          expect(reviewerDefault).toMatchObject({ status: "completed", metadata: { status: "running" } })
+          const reviewerChild = yield* sessions.get(outputSessionID(reviewerDefault.metadata))
+          expect(reviewerChild.model).toMatchObject({
+            providerID: Provider.ID.make("test"),
+            id: Model.ID.make("plain"),
+          })
+        }).pipe(Effect.ensuring(Effect.sync(() => fs.rmSync(ensembleStateFile(), { force: true })))),
       ),
     ),
   )

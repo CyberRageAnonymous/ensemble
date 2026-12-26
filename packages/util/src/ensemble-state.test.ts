@@ -6,6 +6,9 @@ import {
   MAX_ENSEMBLE_MODELS,
   addEnsembleModel,
   clearEnsembleModels,
+  ensembleLeader,
+  ensembleModelKey,
+  isEnsembleModel,
   markEnsembleLeader,
   readEnsembleState,
   removeEnsembleModel,
@@ -68,6 +71,30 @@ test("leader survives duplicate removal but clears with its last slot", () => {
   state = removeEnsembleModel(state, "openai/gpt-5")
   expect(state.leader).toBeUndefined()
   expect(state.models).toEqual(["anthropic/claude-sonnet-4"])
+})
+
+test("model identity drops variants, rejects malformed refs, and matches team membership", () => {
+  expect(ensembleModelKey("openai/gpt-5")).toBe("openai/gpt-5")
+  expect(ensembleModelKey("openai/gpt-5#high")).toBe("openai/gpt-5")
+  expect(ensembleModelKey("openrouter/vendor/model#max")).toBe("openrouter/vendor/model")
+  for (const malformed of ["", "no-slash", "/model", "provider/", "provider#x/model", "provider/model#", "provider/model#a#b"]) {
+    expect(ensembleModelKey(malformed)).toBeUndefined()
+  }
+
+  const state: EnsembleState = { models: ["test/strong#max", "openrouter/vendor/model", "broken"], leader: "test/strong#max" }
+  expect(isEnsembleModel(state, "test/strong")).toBe(true)
+  expect(isEnsembleModel(state, "test/strong#low")).toBe(true)
+  expect(isEnsembleModel(state, "openrouter/vendor/model#fast")).toBe(true)
+  expect(isEnsembleModel(state, "test/removed")).toBe(false)
+  expect(isEnsembleModel(state, "broken")).toBe(false)
+  expect(isEnsembleModel({ models: [] }, "test/strong")).toBe(false)
+})
+
+test("leader falls back when missing or removed from the team", () => {
+  expect(ensembleLeader({ models: [] })).toBeUndefined()
+  expect(ensembleLeader({ models: ["a/1", "b/2"], leader: "b/2" })).toBe("b/2")
+  expect(ensembleLeader({ models: ["a/1", "b/2"], leader: "gone/3" })).toBe("a/1")
+  expect(ensembleLeader({ models: ["a/1#high", "b/2"], leader: "a/1" })).toBe("a/1")
 })
 
 test("clear all removes every slot and the leader while keeping the rest of the state", () => {

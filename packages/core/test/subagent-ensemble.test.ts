@@ -10,6 +10,7 @@ import { Provider } from "@opencode/core/provider"
 import { Session } from "@opencode/core/session"
 import { SubagentJob } from "@opencode/core/session/subagent-job"
 import { SubagentTool } from "@opencode/core/tool/plugin/subagent"
+import { SessionMessage } from "@opencode/schema/session-message"
 import { ensembleStateFile, writeEnsembleState } from "@opencode/util/ensemble-state"
 import { Effect, Layer } from "effect"
 import { testEffect } from "./lib/effect"
@@ -35,7 +36,8 @@ it.effect("tells only the root session's leader to proactively split work by tea
     const sessions = yield* Session.Service
     const location = yield* Location.Service
     const providers = yield* Provider.Service
-    yield* SubagentTool.Plugin.effect(yield* PluginHost.make(plugins, "test"))
+    const context = yield* PluginHost.make(plugins, "test")
+    yield* SubagentTool.Plugin.effect(context)
 
     yield* providers.transform((editor) => {
       editor.models.update(Provider.ID.make("test"), Model.ID.make("strong"), (model) => {
@@ -67,6 +69,17 @@ it.effect("tells only the root session's leader to proactively split work by tea
     yield* Effect.sync(() =>
       writeEnsembleState({ models: ["test/strong", "test/cheap"], leader: "test/strong", chatroom: true }, file),
     )
+    const triggerPrompt = (sessionID: Session.ID) =>
+      hooks.trigger("session", "prompt", {
+        sessionID,
+        messageID: SessionMessage.ID.create(),
+        prompt: { text: "continue" },
+        delivery: "steer",
+      })
+    const roster = (sessionID: Session.ID) =>
+      context.session.instructions.entry.list({ sessionID }).pipe(
+        Effect.map((entries) => entries.find((entry) => entry.key === "ensemble.team")),
+      )
     const trigger = (sessionID: Session.ID) =>
       hooks.trigger("session", "context", {
         sessionID,
@@ -91,6 +104,40 @@ it.effect("tells only the root session's leader to proactively split work by tea
 
       const childTools = (yield* trigger(child.id)).tools
       expect(childTools[SubagentTool.name]!.description).not.toContain("Ensemble mode is on")
+      expect(yield* roster(child.id)).toBeUndefined()
+
+      // Prompting syncs the durable roster entry for the root session before the next step reads instructions.
+      yield* triggerPrompt(root.id)
+      const initialRoster = yield* roster(root.id)
+      expect(initialRoster?.value).toContain("- test/strong (leader — you)")
+      expect(initialRoster?.value).toContain("- test/cheap (teammate)")
+      expect(yield* roster(child.id)).toBeUndefined()
+
+      // Mid-chat model replacement updates the durable roster and the dynamic tool description together.
+      yield* Effect.sync(() =>
+        writeEnsembleState({ models: ["test/strong", "test/fast"], leader: "test/strong", chatroom: true }, file),
+      )
+      yield* triggerPrompt(root.id)
+      const replaced = yield* roster(root.id)
+      expect(replaced?.value).toContain("- test/fast (teammate)")
+      expect(replaced?.value).not.toContain("test/cheap")
+      const updatedDescription = (yield* trigger(root.id)).tools[SubagentTool.name]!.description
+      expect(updatedDescription).toContain("test/fast")
+      expect(updatedDescription).not.toContain("test/cheap")
+
+      // A step after an out-of-band ensemble change also refreshes the roster.
+      yield* Effect.sync(() =>
+        writeEnsembleState({ models: ["test/strong"], leader: "test/strong", chatroom: true }, file),
+      )
+      yield* hooks.trigger("session", "experimental.step", { sessionID: root.id, first: true, messages: [] })
+      const stepped = yield* roster(root.id)
+      expect(stepped?.value).toContain("- test/strong (leader — you)")
+      expect(stepped?.value).not.toContain("test/fast")
+
+      // Clearing the team removes the entry so stale teammates are no longer presented.
+      yield* Effect.sync(() => writeEnsembleState({ models: [], chatroom: true }, file))
+      yield* triggerPrompt(root.id)
+      expect(yield* roster(root.id)).toBeUndefined()
     }).pipe(Effect.ensuring(Effect.sync(() => fs.rmSync(file, { force: true }))))
   }),
 )

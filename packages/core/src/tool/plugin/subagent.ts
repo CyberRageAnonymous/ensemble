@@ -3,7 +3,14 @@ export * as SubagentTool from "./subagent.js"
 import { ToolFailure } from "@opencode/ai/effect"
 import type { Context } from "@opencode/plugin/effect/plugin"
 import type { SessionHooks } from "@opencode/plugin/effect/session"
-import { MAX_ENSEMBLE_SUBAGENTS, readEnsembleState } from "@opencode/util/ensemble-state"
+import {
+  MAX_ENSEMBLE_SUBAGENTS,
+  ensembleLeader,
+  ensembleModelKey,
+  isEnsembleModel,
+  readEnsembleState,
+  type EnsembleState,
+} from "@opencode/util/ensemble-state"
 import { Effect, Option, Predicate, Schema, Semaphore } from "effect"
 import { Agent } from "../../agent.js"
 import { Config } from "../../config.js"
@@ -17,6 +24,18 @@ import { SubagentJob } from "../../session/subagent-job.js"
 import { Flag } from "../../flag.js"
 
 export const name = "subagent"
+
+const ROSTER_KEY = "ensemble.team"
+
+const modelLabel = (ref: Model.Ref) =>
+  `${ref.providerID}/${ref.id}${ref.variant === undefined ? "" : `#${ref.variant}`}`
+
+const rosterText = (ensemble: EnsembleState, leader: string) =>
+  [
+    "Ensemble mode is on. Current team (up to five models, repeats allowed):",
+    ...ensemble.models.map((ref) => `- ${ref}${ref === leader ? " (leader — you)" : " (teammate)"}`),
+    `You are the leader (${leader}). Delegate with the subagent tool and pass model="providerID/modelID" from this list. Only these current models are valid: removed or replaced teammates cannot be used, and follow-up calls to a child still bound to a removed model are rejected unless you pass a current model to switch it to. When /ensemble changes mid-chat, this updated roster supersedes the previous one.`,
+  ].join("\n")
 
 export const backgroundResult = (sessionID: SessionSchema.ID, join = false) => ({
   sessionID,
@@ -78,6 +97,26 @@ export const Plugin = {
 
     const resolveModel = (input: string) => resolveModelRef(models, input)
 
+    const syncRoster = (sessionID: SessionSchema.ID) =>
+      Effect.gen(function* () {
+        const session = yield* sessions.get(sessionID)
+        if (session.parentID !== undefined) return
+        const ensemble = readEnsembleState()
+        if (ensemble.models.length === 0) {
+          yield* ctx.session.instructions.entry.remove({ sessionID, key: ROSTER_KEY })
+          return
+        }
+        const leader = ensembleLeader(ensemble)
+        if (leader === undefined) return
+        yield* ctx.session.instructions.entry.put({
+          sessionID,
+          key: ROSTER_KEY,
+          value: rosterText(ensemble, leader),
+        })
+      }).pipe(
+        Effect.catchCause((cause) => Effect.logWarning("failed to sync ensemble roster", { sessionID, cause })),
+      )
+
     yield* ctx.tool
       .transform((editor) =>
         editor.add({
@@ -133,11 +172,33 @@ export const Plugin = {
                   message: `Session ${existing.id} is not a child of the current session`,
                 })
               const override = input.model === undefined ? undefined : yield* resolveModel(input.model)
+              const ensemble = readEnsembleState()
+              // Only the root session leads the ensemble; child sessions keep the normal subagent rules.
+              const activeEnsemble = parent.parentID === undefined && ensemble.models.length > 0 ? ensemble : undefined
+              if (
+                activeEnsemble !== undefined &&
+                override !== undefined &&
+                !isEnsembleModel(activeEnsemble, modelLabel(override))
+              ) {
+                return yield* new ToolFailure({
+                  message: `Model "${modelLabel(override)}" is not in the current ensemble team. Use one of the current models: ${activeEnsemble.models.join(", ")}. The user changed the ensemble with /ensemble, so removed or replaced teammates cannot be used.`,
+                })
+              }
               // Continuing with a different agent switches the child, mirroring create semantics
               // where an explicit model wins over the agent's configured model, which wins over the inherited one.
               if (existing !== undefined) {
                 const switched = existing.agent !== agent.id
                 const model = override ?? (switched ? agent.model : undefined)
+                const targetModel = model ?? existing.model ?? (switched ? undefined : agent.model)
+                if (
+                  activeEnsemble !== undefined &&
+                  targetModel !== undefined &&
+                  !isEnsembleModel(activeEnsemble, modelLabel(targetModel))
+                ) {
+                  return yield* new ToolFailure({
+                    message: `Subagent session ${existing.id} is using "${modelLabel(targetModel)}", which is no longer in the current ensemble team. Pass model="providerID/modelID" with one of the current models (${activeEnsemble.models.join(", ")}) to switch it before continuing, or start a new subagent.`,
+                  })
+                }
                 yield* Effect.all([
                   switched ? sessions.switchAgent({ sessionID: existing.id, agent: agent.id }) : Effect.void,
                   model === undefined ? Effect.void : sessions.switchModel({ sessionID: existing.id, model }),
@@ -153,11 +214,20 @@ export const Plugin = {
                 parent.model?.variant === "persistent"
                   ? Model.Ref.make({ id: parent.model.id, providerID: parent.model.providerID })
                   : parent.model
-              const model = override ?? agent.model ?? inherited
+              const candidate = override ?? agent.model ?? inherited
+              const model = yield* Effect.gen(function* () {
+                if (activeEnsemble === undefined) return candidate
+                if (candidate !== undefined && isEnsembleModel(activeEnsemble, modelLabel(candidate))) return candidate
+                const leader = ensembleLeader(activeEnsemble)
+                if (leader === undefined)
+                  return yield* new ToolFailure({
+                    message: `No current ensemble model is available. Current models: ${activeEnsemble.models.join(", ")}.`,
+                  })
+                return yield* resolveModel(leader)
+              })
               // hold the lock across the count check so parallel calls can't race past the cap
               const spawn = Effect.gen(function* () {
                 if (existing === undefined) {
-                  const ensemble = readEnsembleState()
                   if (ensemble.models.length > 0) {
                     const children = yield* sessions.list({ parentID: context.sessionID }).pipe(
                       Effect.mapError(
@@ -281,19 +351,21 @@ export const Plugin = {
         if (!root) return
         const ensemble = readEnsembleState()
         if (ensemble.models.length > 0) {
-          const leader = ensemble.leader ?? ensemble.models[0]
+          const leader = ensembleLeader(ensemble) ?? ensemble.models[0]
           const catalog = yield* models.available()
           tool.description = [
             tool.description,
             "",
             `Ensemble mode is on. The user selected these models to work together (up to five, repeats allowed):`,
             ...ensemble.models.map((ref) => {
-              const model = catalog.find((item) => `${item.providerID}/${item.id}` === ref)
+              const key = ensembleModelKey(ref)
+              const model = key === undefined ? undefined : catalog.find((item) => `${item.providerID}/${item.id}` === key)
               const name = model && model.name !== model.id ? ` — ${model.name}` : ""
               return `- ${ref}${ref === leader ? " (leader — you)" : " (teammate)"}${name}`
             }),
             `You are the leader (${leader}). Your standing job on every request is to orchestrate the team and split the work; do not wait for the user to tell you to use your teammates or to ask for help. For anything beyond a trivial reply, first break the task into clear, independent pieces and delegate them with subagent, passing model="<providerID/modelID>" from the list above. Do not do a multi-step task alone while teammates are available.`,
             `Match each piece to teammate capability: route the hard work (design, tricky debugging, complex implementation, deep review) to the strongest teammate models, and simpler or mechanical work (searching, boilerplate, repetitive edits, docs, running checks) to the lighter or faster models. Judge capability from what you know about the selected model families; if teammates are comparable, split the load across them. In ensemble mode you may set the model parameter freely, choosing only from the list above. At most ${MAX_ENSEMBLE_SUBAGENTS} subagents may run at once, and subagents cannot spawn subagents of their own. Review every result, fix gaps yourself, and own the final answer.`,
+            `When the user changes /ensemble mid-chat, this list and the ensemble.team context are updated; rely on the latest list. Only models listed above are valid: removed or replaced teammates cannot be used, and following up with a child still bound to a removed model is rejected unless you pass a current model from the list to switch it to.`,
             ...(ensemble.chatroom === false
               ? []
               : [
@@ -305,6 +377,8 @@ export const Plugin = {
     yield* ctx.session.hook("context", hook)
     yield* ctx.session.hook("compaction", hook)
     yield* ctx.session.hook("generate", hook)
+    yield* ctx.session.hook("prompt", (event) => syncRoster(event.sessionID))
+    yield* ctx.session.hook("experimental.step", (event) => syncRoster(event.sessionID))
   }),
 }
 

@@ -37,6 +37,36 @@ export function ensembleStateFile(state: string = Path.state): string {
   return path.join(state, "ensemble.json")
 }
 
+/**
+ * The provider/model identity of an ensemble ref, dropping any `#variant` suffix.
+ * Returns undefined for malformed refs so they can never match a real model.
+ */
+export function ensembleModelKey(ref: string): string | undefined {
+  const slash = ref.indexOf("/")
+  if (slash <= 0) return undefined
+  const providerID = ref.slice(0, slash)
+  if (providerID.includes("#")) return undefined
+  const rest = ref.slice(slash + 1)
+  const hash = rest.indexOf("#")
+  const modelID = hash === -1 ? rest : rest.slice(0, hash)
+  const variant = hash === -1 ? undefined : rest.slice(hash + 1)
+  if (!modelID || (variant !== undefined && (!variant || variant.includes("#")))) return undefined
+  return `${providerID}/${modelID}`
+}
+
+/** Whether a model ref belongs to the current team, ignoring variants and malformed refs. */
+export function isEnsembleModel(state: EnsembleState, ref: string): boolean {
+  const key = ensembleModelKey(ref)
+  return key !== undefined && state.models.some((model) => ensembleModelKey(model) === key)
+}
+
+/** The designated leader when still on the team, otherwise the first selected model. */
+export function ensembleLeader(state: EnsembleState): string | undefined {
+  if (state.models.length === 0) return undefined
+  if (state.leader !== undefined && isEnsembleModel(state, state.leader)) return state.leader
+  return state.models[0]
+}
+
 function clean(models: unknown): string[] {
   if (!Array.isArray(models)) return []
   return models
