@@ -170,7 +170,8 @@ export const Definitions = {
   "ensemble.dialog.clear": keybind("alt+x", "Remove all ensemble slots in the ensemble dialog"),
   "ensemble.dialog.chatroom": keybind("ctrl+r", "Toggle the ensemble chat room in the ensemble dialog"),
   "ensemble.mission": keybind("<leader>d", "Open mission control"),
-  "model.dialog.usage": keybind("ctrl+u", "Open usage limits from model dialog"),
+  // Retain the shipped configuration name; usage moved from the model dialog to /usage.
+  "model.dialog.usage": keybind("none", "Deprecated: usage moved to /usage"),
   "model.list": keybind("<leader>m", "List available models"),
   "model.cycle_recent": keybind("f2", "Next recently used model"),
   "model.cycle_recent_reverse": keybind("shift+f2", "Previous recently used model"),
