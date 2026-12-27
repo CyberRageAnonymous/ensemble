@@ -21,6 +21,7 @@ Release notes for OpenCode V2, newest first.
 
 - Enforced current ensemble membership in `subagent`: rejects explicit models no longer on the team, blocks follow-ups to children bound to removed models unless switched to a current model, and avoids spawning with a stale inherited model.
 - Added `ensemble.team` instruction sync on prompt and step hooks so the leader sees the latest team immediately after `/ensemble` edits.
+- Routed `/mission-control` and `/dashboard` past the web UI fallback so the authenticated browser/mobile Mission Control dashboard stays reachable (including in `--skip-web-ui` builds).
 - Documented rate-limit behavior, region/network-related gateway failures, and stale-worker quota amplification in `README.md`.
 
 ## v2.6.7 — 2026-12-22

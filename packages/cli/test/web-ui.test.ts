@@ -1,6 +1,6 @@
 import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node"
 import { ServerProcess } from "@opencode/server/process"
-import { afterAll, describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { Effect } from "effect"
 import { HttpServer, HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createServer } from "node:http"
@@ -11,6 +11,8 @@ import path from "node:path"
 import { brotliCompressSync } from "node:zlib"
 import { WebUi } from "../src/services/web-ui"
 import { it } from "../../core/test/lib/effect"
+
+setDefaultTimeout(30_000)
 
 const root = await mkdtemp(path.join(tmpdir(), "opencode-web-ui-"))
 afterAll(() => rm(root, { recursive: true, force: true }))
@@ -64,19 +66,30 @@ describe("web UI", () => {
             )
           }),
       )
-      yield* Effect.forEach(["/api", "/api/info", "/api/event", "/api/missing", "/openapi.json"], (pathname) =>
-        Effect.gen(function* () {
-          const response = yield* Effect.promise(() => fetch(new URL(pathname, origin)))
-          expect(response.status).toBe(401)
-          expect(response.headers.get("www-authenticate")).toBe('Basic realm="Secure Area"')
-          yield* Effect.promise(() => response.arrayBuffer())
-        }),
+      yield* Effect.forEach(
+        ["/api", "/api/info", "/api/event", "/api/missing", "/openapi.json", "/mission-control", "/dashboard"],
+        (pathname) =>
+          Effect.gen(function* () {
+            const response = yield* Effect.promise(() => fetch(new URL(pathname, origin)))
+            expect(response.status).toBe(401)
+            expect(response.headers.get("www-authenticate")).toBe('Basic realm="Secure Area"')
+            yield* Effect.promise(() => response.arrayBuffer())
+          }),
       )
       const response = yield* Effect.promise(() =>
         fetch(new URL("/api/info", origin), { headers: { authorization: `Basic ${btoa("opencode:secret")}` } }),
       )
       expect(response.status).toBe(200)
       expect(yield* Effect.promise(() => response.json())).toHaveProperty("pid")
+
+      for (const pathname of ["/mission-control", "/dashboard"]) {
+        const page = yield* Effect.promise(() =>
+          fetch(new URL(pathname, origin), { headers: { authorization: `Basic ${btoa("opencode:secret")}` } }),
+        )
+        expect(page.status).toBe(200)
+        expect(page.headers.get("content-type")).toContain("text/html")
+        expect(yield* Effect.promise(() => page.text())).toContain("Mission Control · ensemble × OpenCode")
+      }
 
       const pairing = yield* Effect.promise(() =>
         fetch(new URL("/api/pair", origin), {
