@@ -2,6 +2,27 @@
 
 Release notes for OpenCode V2, newest first.
 
+## v1.0.5 — 2026-12-27
+
+### Highlights
+
+- **Fresh ensemble team after mid-chat model changes**: changing `/ensemble` now updates the leader's roster immediately (`ensemble.team` context plus the dynamic `subagent` description). New delegations and follow-ups are restricted to models still on the team; calls targeting removed or replaced models are rejected instead of reviving stale workers, and an omitted model falls back to a current team model (the leader when available).
+- **Latest OpenCode upstream sync**: merged upstream `dev` through [`6a0362f7d`](https://github.com/anomalyco/opencode/commit/6a0362f7d) (458 commits since `v2.6.7`), bringing the new AI/Rust provider engine improvements, CLI-RS updater/TUI work, core session and MCP features, and desktop fixes while preserving ensemble branding, Mission Control, plan map, and pentest mode.
+- **Quota and rate-limit findings**: recurring 429 errors were provider free-gateway quota refusals (`FreeUsageLimitError` / `FreeLimitGoActiveError`), often alongside region blocks (`This model is not available in your country`), which network/exit-IP changes can trigger. Quota refusals remain non-retryable even with `x-should-retry: true`; stale-worker fan-out after `/ensemble` changes no longer amplifies them.
+
+### Upstream sync
+
+- **AI and AI-RS**: realtime session negotiation, `xai-responses` WebSocket and compaction support, usage cost estimation with shared TypeScript/Rust conformance vectors, model-level default options and Venice query params, HTTP/2 negotiation on the default reqwest transport, plus broad provider stream/error/capability parity fixes. Upstream's Anthropic `message_stop` change was reverted in `80575e165` and is not included as a feature.
+- **Core and protocol**: MCP events poll delivery, Code Mode shell timeout, `compaction_jobs` and subagent join behavior shipped by default, named LiteLLM gateways, session search sort/date filters and all-word matching, git project ID normalization, standalone `webfetch` removal, Claude Agent and plugin loading fixes.
+- **CLI-RS and TUI**: in-TUI updater and `/restart`, Linux musl and Windows ARM64 release targets, `opencode-server` companion preference, `NODE_EXTRA_CA_CERTS` trust, inline running scripts in the subagents popup, session/media improvements.
+- **Desktop and Web**: experimental Home folder, flattened project switcher, session search filters, middle-click row close, markdown/table and browser fixes, and upstream site/banner updates.
+
+### Ensemble and reliability
+
+- Enforced current ensemble membership in `subagent`: rejects explicit models no longer on the team, blocks follow-ups to children bound to removed models unless switched to a current model, and avoids spawning with a stale inherited model.
+- Added `ensemble.team` instruction sync on prompt and step hooks so the leader sees the latest team immediately after `/ensemble` edits.
+- Documented rate-limit behavior, region/network-related gateway failures, and stale-worker quota amplification in `README.md`.
+
 ## v2.6.7 — 2026-12-22
 
 ### Highlights

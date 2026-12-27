@@ -42,6 +42,8 @@ ensemble run "fix the tests" --model openai/gpt-5
 
 With a team selected (`/ensemble`), the leader's system prompt names every selected model and tells it to delegate scoped pieces through the `subagent` tool, passing a worker model per piece. Workers run as leaf sub-agents on their own models — up to ten at a time — and the leader reviews their results, fixes gaps itself, and owns the final summary. Your API keys stay local; nothing is sent anywhere except the providers you configured.
 
+Changing the team with `/ensemble` mid-chat takes effect immediately: the leader receives the updated roster on the next prompt or step, new delegations and follow-ups are restricted to models still on the team, and calls that target a removed or replaced model are rejected instead of reviving stale workers. An omitted model falls back to a current team model (the designated leader when available).
+
 ### Mission Control and web/mobile dashboard
 
 Mission Control shows the live team, worker/subagent sessions (status, model, tokens, cost, active tool, elapsed time), room activity, plan dependency map, budget/usage limits and pentest state. The TUI view opens with `/mission`; the same data is available as a responsive, live-refreshing browser/mobile dashboard on the running server:
@@ -73,7 +75,9 @@ Only use pentest mode against systems you own or have explicit written authoriza
 
 ### Rate limits and quota handling
 
-Plain quota/usage-limit failures (`FreeUsageLimitError`, `FreeLimitGoActiveError`) are treated as non-retryable even if a provider includes a retry hint such as `x-aretry: true`; genuine rate limits still retry with backoff. The fix is mirrored in the Rust AI layer.
+Plain quota/usage-limit failures (`FreeUsageLimitError`, `FreeLimitGoActiveError`) are treated as non-retryable even if a provider includes a retry hint such as `x-should-retry: true`; genuine rate limits still retry with backoff. The fix is mirrored in the Rust AI layer.
+
+The recurring failures can also be network or region related. Logs showed `This model is not available in your country` (a provider region block surfaced as an authentication error) alongside `FreeUsageLimitError` free-gateway quota refusals, so a VPN/exit IP or unstable connection can trigger or worsen them. When the OpenCode free gateway reports `Free usage limit reached`, that is provider-side quota exhaustion for the free models on that connection/plan; switching to another provider, a paid/OpenCode Go model, a different exit region, or waiting for the quota window to reset restores service. The stale-teammate fix above also prevents removed workers from being resumed and fanning out extra requests against an exhausted quota.
 
 ## Providers
 
